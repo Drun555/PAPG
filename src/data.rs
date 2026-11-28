@@ -1,4 +1,4 @@
-//! Shared Home Assistant snapshots. The player only reads memory.
+//! Shared external data snapshots. The player only reads memory.
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -18,8 +18,14 @@ struct Snapshot {
     revision: u64,
     value: Option<Arc<Value>>,
 }
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Source {
+    Entity(String),
+    Page(Url),
+}
+
 type Entry = Arc<Mutex<Snapshot>>;
-static ENTRIES: LazyLock<Mutex<HashMap<String, Weak<Mutex<Snapshot>>>>> =
+static ENTRIES: LazyLock<Mutex<HashMap<Source, Weak<Mutex<Snapshot>>>>> =
     LazyLock::new(Default::default);
 
 struct Watch {
@@ -63,9 +69,9 @@ impl Drop for Watch {
 #[derive(Default)]
 pub struct Requests {
     generation: Option<u64>,
-    watched: HashMap<String, Watch>,
-    drawn: Option<std::collections::HashSet<String>>,
-    pinned: std::collections::HashSet<String>,
+    watched: HashMap<Source, Watch>,
+    drawn: Option<std::collections::HashSet<Source>>,
+    pinned: std::collections::HashSet<Source>,
 }
 impl Requests {
     pub fn changed(&mut self) -> bool {
@@ -73,8 +79,10 @@ impl Requests {
             .generation
             .is_some_and(|g| g != GENERATION.load(Ordering::Acquire))
         {
-            self.watched.clear();
-            self.pinned.clear();
+            self.watched
+                .retain(|source, _| matches!(source, Source::Page(_)));
+            self.pinned
+                .retain(|source| matches!(source, Source::Page(_)));
             self.generation = None;
             return true;
         }
@@ -87,20 +95,30 @@ impl Requests {
         changed
     }
     pub fn get(&mut self, provider: &str, id: &str, interval: Duration) -> Option<Arc<Value>> {
-        if provider != "home_assistant" || !valid_id(id) {
-            return None;
-        }
-        self.generation
-            .get_or_insert_with(|| GENERATION.load(Ordering::Acquire));
-        if !self.watched.contains_key(id) {
+        let source = match provider {
+            "home_assistant" if valid_id(id) => {
+                self.generation
+                    .get_or_insert_with(|| GENERATION.load(Ordering::Acquire));
+                Source::Entity(id.to_owned())
+            }
+            "url" => {
+                let mut url = Url::parse(id).ok()?;
+                if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+                    return None;
+                }
+                url.set_fragment(None);
+                Source::Page(url)
+            }
+            _ => return None,
+        };
+        if !self.watched.contains_key(&source) {
             if self.watched.len() >= 32 {
                 return None;
             }
             let current = CLIENT.lock().unwrap();
-            let client = current.clone()?;
             let mut entries = ENTRIES.lock().unwrap();
             entries.retain(|_, e| e.strong_count() > 0);
-            let entry = match entries.get(id).and_then(Weak::upgrade) {
+            let entry = match entries.get(&source).and_then(Weak::upgrade) {
                 Some(entry) => entry,
                 None => {
                     if entries.len() >= 64 {
@@ -108,21 +126,33 @@ impl Requests {
                     }
                     let entry = Entry::default();
                     let weak = Arc::downgrade(&entry);
-                    entries.insert(id.to_owned(), weak.clone());
-                    let key = id.to_owned();
-                    let worker = std::thread::spawn(move || client.poll(&key, weak));
+                    let worker = match source.clone() {
+                        Source::Entity(id) => {
+                            let client = current.clone()?;
+                            let mut artwork = None;
+                            std::thread::spawn(move || {
+                                poll(weak, |entry| client.refresh(&id, entry, &mut artwork))
+                            })
+                        }
+                        Source::Page(url) => std::thread::spawn(move || {
+                            poll(weak, |entry| {
+                                publish(entry, fetch_page(&url).ok().map(Value::String));
+                            })
+                        }),
+                    };
+                    entries.insert(source.clone(), Arc::downgrade(&entry));
                     entry.lock().unwrap().worker = Some(worker.thread().clone());
                     entry
                 }
             };
-            self.watched.insert(id.to_owned(), Watch::new(entry));
+            self.watched.insert(source.clone(), Watch::new(entry));
         }
         if let Some(drawn) = &mut self.drawn {
-            drawn.insert(id.to_owned());
+            drawn.insert(source.clone());
         } else {
-            self.pinned.insert(id.to_owned());
+            self.pinned.insert(source.clone());
         }
-        self.watched.get_mut(id)?.read(interval)
+        self.watched.get_mut(&source)?.read(interval)
     }
     pub fn begin_draw(&mut self) {
         self.drawn = Some(Default::default());
@@ -222,7 +252,10 @@ impl Settings {
                         .into(),
                 })
             });
-        ENTRIES.lock().unwrap().clear();
+        ENTRIES
+            .lock()
+            .unwrap()
+            .retain(|source, _| matches!(source, Source::Page(_)));
         GENERATION.fetch_add(1, Ordering::Release);
     }
 }
@@ -233,50 +266,68 @@ fn publish(entry: &Entry, value: Option<Value>) {
         snapshot.revision += 1;
     }
 }
+fn fetch_page(url: &Url) -> Result<String> {
+    static HTTP: LazyLock<ureq::Agent> = LazyLock::new(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(6)))
+            .build()
+            .into()
+    });
+    let mut response = HTTP.get(url.as_str()).call()?;
+    ensure!(response.status().is_success(), "Unsuccessful page response");
+    Ok(response
+        .body_mut()
+        .with_config()
+        .limit(2 << 20)
+        .read_to_string()?)
+}
+fn poll(weak: Weak<Mutex<Snapshot>>, mut refresh: impl FnMut(&Entry)) {
+    let mut completed: Option<Instant> = None;
+    while let Some(entry) = weak.upgrade() {
+        if let Some(last) = completed {
+            let interval = entry.lock().unwrap().intervals.values().copied().min();
+            let Some(interval) = interval else {
+                // A new subscriber may already be acquiring this entry.
+                // Release it before sleeping so the final watch can expire.
+                drop(entry);
+                std::thread::park_timeout(Duration::from_millis(10));
+                continue;
+            };
+            let remaining = interval.saturating_sub(last.elapsed());
+            if !remaining.is_zero() {
+                drop(entry);
+                std::thread::park_timeout(remaining.min(Duration::from_secs(86400)));
+                continue;
+            }
+        }
+        refresh(&entry);
+        completed = Some(Instant::now());
+    }
+}
+type Artwork = Option<((String, Value, Value), String)>;
 impl Client {
-    fn poll(&self, id: &str, weak: Weak<Mutex<Snapshot>>) {
-        let mut artwork = None::<((String, Value, Value), String)>;
-        let mut completed: Option<Instant> = None;
-        while let Some(entry) = weak.upgrade() {
-            if let Some(last) = completed {
-                let interval = entry.lock().unwrap().intervals.values().copied().min();
-                let Some(interval) = interval else {
-                    // A new subscriber may already be acquiring this entry.
-                    // Release it before sleeping so the final watch can expire.
-                    drop(entry);
-                    std::thread::park_timeout(Duration::from_millis(10));
-                    continue;
-                };
-                let remaining = interval.saturating_sub(last.elapsed());
-                if !remaining.is_zero() {
-                    drop(entry);
-                    std::thread::park_timeout(remaining.min(Duration::from_secs(86400)));
-                    continue;
+    fn refresh(&self, id: &str, entry: &Entry, artwork: &mut Artwork) {
+        match self.fetch(id) {
+            Ok((mut value, Some(path))) => {
+                let identity = (
+                    path.clone(),
+                    value["current_song"].clone(),
+                    value["current_artist"].clone(),
+                );
+                if artwork.as_ref().is_none_or(|(key, _)| key != &identity) {
+                    publish(entry, Some(value.clone()));
+                    *artwork = self.art(&path).ok().map(|data| (identity, data));
                 }
+                if let Some((_, encoded)) = artwork.as_ref() {
+                    value["b64_artwork"] = json!(encoded);
+                }
+                publish(entry, Some(value));
             }
-            match self.fetch(id) {
-                Ok((mut value, Some(path))) => {
-                    let identity = (
-                        path.clone(),
-                        value["current_song"].clone(),
-                        value["current_artist"].clone(),
-                    );
-                    if artwork.as_ref().is_none_or(|(key, _)| key != &identity) {
-                        publish(&entry, Some(value.clone()));
-                        artwork = self.art(&path).ok().map(|data| (identity, data));
-                    }
-                    if let Some((_, encoded)) = &artwork {
-                        value["b64_artwork"] = json!(encoded);
-                    }
-                    publish(&entry, Some(value));
-                }
-                Ok((value, None)) => {
-                    artwork = None;
-                    publish(&entry, Some(value));
-                }
-                Err(_) => publish(&entry, None),
+            Ok((value, None)) => {
+                *artwork = None;
+                publish(entry, Some(value));
             }
-            completed = Some(Instant::now());
+            Err(_) => publish(entry, None),
         }
     }
     fn art(&self, path: &str) -> Result<String> {
@@ -398,9 +449,10 @@ mod tests {
     fn a_failed_refresh_invalidates_the_previous_snapshot() {
         let entry = Entry::default();
         let mut requests = Requests::default();
-        requests
-            .watched
-            .insert("todo.shopping".into(), Watch::new(entry.clone()));
+        requests.watched.insert(
+            Source::Entity("todo.shopping".into()),
+            Watch::new(entry.clone()),
+        );
         publish(&entry, Some(json!([])));
         assert!(requests.changed());
         assert_eq!(
