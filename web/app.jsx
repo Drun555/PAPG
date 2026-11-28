@@ -386,7 +386,7 @@ function App() {
   return (
     <>
       <main>
-        <nav>
+        <aside className="sidebar" aria-label="Device and clockface controls">
           <section>
             {data.devices.length > 0 && <h2>Device</h2>}
             <div className="device-row">
@@ -448,7 +448,21 @@ function App() {
             </div>
             {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
           </section>
-        </nav>
+
+          <DisplayControls
+            key={device + ":" + index}
+            on={s.on}
+            value={s.brightness}
+            commit={(value) => act("brightness", { value })}
+            toggle={() => act("power", { value: !s.on })}
+          />
+          <FaceControls
+            key={JSON.stringify([device, index, s.face])}
+            screen={s}
+            act={act}
+            adding={adding}
+          />
+        </aside>
         <Monitor
           screen={s}
           error={
@@ -457,22 +471,6 @@ function App() {
             (!["Ready", "Connected"].includes(s.status) && s.status)
           }
         />
-        <aside>
-          <DisplayControls
-            key={device + ":" + index}
-            on={s.on}
-            value={s.brightness}
-            commit={(value) => act("brightness", { value })}
-            toggle={() => act("power", { value: !s.on })}
-          />
-          <hr />
-          <FaceControls
-            key={JSON.stringify([device, index, s.face])}
-            screen={s}
-            act={act}
-            adding={adding}
-          />
-        </aside>
       </main>
     </>
   );

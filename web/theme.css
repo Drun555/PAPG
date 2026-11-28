@@ -68,10 +68,8 @@ header small {
 }
 main {
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(200px, 2.6fr) minmax(
-      200px,
-      1.2fr
-    );
+  grid-template-columns: minmax(220px, 320px) minmax(0, 660px);
+  justify-content: center;
   gap: 30px;
   align-items: start;
 }
@@ -84,8 +82,11 @@ h2 {
   margin: 0 0 16px;
   color: #cec4b9;
 }
-section + section {
-  margin-top: 30px;
+.sidebar {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: 20px;
 }
 figure {
   margin: 0;
@@ -198,18 +199,7 @@ output {
   color: #ffc294;
   overflow-wrap: anywhere;
 }
-@media (max-width: 800px) {
-  main {
-    grid-template-columns: 1fr 2fr;
-  }
-  aside {
-    grid-column: 1/-1;
-  }
-  header small {
-    display: none;
-  }
-}
-@media (max-width: 520px) {
+@media (max-width: 640px) {
   main {
     grid-template-columns: 1fr;
     padding-top: 24px;
@@ -399,47 +389,7 @@ main {
   filter: blur(18px) brightness(2.4) saturate(1.4);
   mix-blend-mode: screen;
 }
-main > nav,
-main > aside {
-  position: relative;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-}
-main > aside > hr {
-  width: 100%;
-}
-main > nav::after,
-main > aside::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: #484341;
-  pointer-events: none;
-}
-main > nav::after {
-  right: -15px;
-}
-main > aside::before {
-  left: -15px;
-}
-@media (max-width: 800px) {
-  main > aside::before {
-    inset: -15px 0 auto;
-    width: auto;
-    height: 1px;
-  }
-}
 @media (max-width: 520px) {
-  main > nav::after {
-    inset: auto 0 -15px;
-    width: auto;
-    height: 1px;
-  }
   .screen-stage .ambient {
     transform: scale(1.03);
     filter: blur(12px) brightness(2.4) saturate(1.4);
