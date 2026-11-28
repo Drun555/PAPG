@@ -1,0 +1,11 @@
+# Platform Agnostic Pixels Generator
+
+Run `cargo run --release` from this directory and open http://127.0.0.1:8080. The build uses the Rust renderer and Lua runtime from the sibling `../Engine` checkout. Set `PAPG_BIND` to change the listening address. The local control interface has no authentication.
+
+Drop ZIP archives into `clockfaces/`. Each archive must have a root-level `clockface.lua` and may include image assets. The gallery updates while the server is running. Preview runs a virtual 64 × 64 display. To drive hardware, choose **Add device**, enter its LAN IP address, select its platform, and click a clockface. The server keeps drawing after the browser closes.
+
+Devices are saved in `devices.json`. Each display has an independent player. Clockface inputs and Lua store values live under `state/` per device, display, and archive. After restarting PAPG, select the clockface for each physical display again.
+
+Platform implementations live in `platforms/`. Implement the trait and register the platform in `src/platform.rs`. Display dimensions are reported by the driver. The Pixoo 64 driver sends raw RGB frames to the local HTTP API and checks its application-level acknowledgement. Each player can render one frame ahead. Input invalidates that buffered frame. Failed transfers retry the in-flight frame after reconnecting.
+
+The WebUI uses Pixelact UI button styles and the Press Start 2P font. Their licenses are included in `web/`.

@@ -1,0 +1,17 @@
+[package]
+name = "papg"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+papg-engine = { path = "../Engine" }
+anyhow = "1"
+tiny_http = "0.12"
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+mlua = {version="0.11",features=["lua54","vendored","serialize","error-send"]}
+zip = {version="4",default-features=false,features=["deflate"]}
+image = {version="0.25",default-features=false,features=["png","jpeg","gif","webp","bmp"]}
+base64 = "0.22"
+chrono = "0.4"
+ureq = {version="3",default-features=false,features=["json"]}
