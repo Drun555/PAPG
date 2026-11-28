@@ -38,9 +38,7 @@ body {
 }
 main {
   width: 100%;
-  max-width: 1360px;
-  margin: auto;
-  padding: 25px 5vw;
+  min-height: 100dvh;
 }
 header,
 .row,
@@ -68,10 +66,8 @@ header small {
 }
 main {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) minmax(0, 660px);
-  justify-content: center;
-  gap: 30px;
-  align-items: start;
+  grid-template-columns: clamp(240px, 24vw, 320px) minmax(0, 1fr);
+  align-items: center;
 }
 h2,
 figcaption {
@@ -83,13 +79,18 @@ h2 {
   color: #cec4b9;
 }
 .sidebar {
+  align-self: stretch;
+  background: #262425;
+  padding: 24px clamp(16px, 2vw, 28px);
   display: grid;
   align-content: center;
   min-width: 0;
   gap: 20px;
 }
 figure {
-  margin: 0;
+  justify-self: center;
+  width: min(660px, calc(100% - 48px), 86dvh);
+  margin: 24px 0;
 }
 .monitor {
   border: 2px solid #6e6760;
@@ -202,7 +203,7 @@ output {
 @media (max-width: 640px) {
   main {
     grid-template-columns: 1fr;
-    padding-top: 24px;
+    grid-template-rows: auto 1fr;
   }
   .faces {
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
@@ -291,9 +292,6 @@ output {
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-main {
-  align-items: center;
 }
 .controls,
 .controls .field,
