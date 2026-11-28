@@ -83,7 +83,7 @@ h2 {
   background: #262425;
   padding: 24px clamp(16px, 2vw, 28px);
   display: grid;
-  align-content: center;
+  grid-template-rows: auto 1fr;
   min-width: 0;
   gap: 20px;
 }
@@ -430,4 +430,24 @@ output {
 .sidebar .power-switch span {
   background: #51463a;
   box-shadow: inset -2px -2px #312a24;
+}
+
+.sidebar-controls {
+  display: grid;
+  align-content: center;
+  gap: 20px;
+  min-width: 0;
+}
+.sidebar .settings-button {
+  width: 100%;
+  margin-inline: 0;
+  background-color: #383536;
+  color: #f1ede6;
+  --default-inner-border-color: #5a5553;
+}
+.sidebar .settings-button:hover {
+  background-color: #484445;
+}
+.sidebar .settings-button:active {
+  background-color: #302e2f;
 }

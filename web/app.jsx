@@ -469,7 +469,11 @@ function App() {
     <>
       <main>
         <aside className="sidebar" aria-label="Device and clockface controls">
-          <Button aria-haspopup="dialog" onClick={() => showSettings(true)}>
+          <Button
+            className="settings-button"
+            aria-haspopup="dialog"
+            onClick={() => showSettings(true)}
+          >
             Settings
           </Button>
           {settingsOpen && (
@@ -482,81 +486,83 @@ function App() {
               }}
             />
           )}
-          <section>
-            {data.devices.length > 0 && <h2>Device</h2>}
-            <div className="device-row">
-              {data.devices.length > 0 && (
+          <div className="sidebar-controls">
+            <section>
+              {data.devices.length > 0 && <h2>Device</h2>}
+              <div className="device-row">
+                {data.devices.length > 0 && (
+                  <Picker
+                    label="Device"
+                    names={
+                      new Map(data.devices.map((d) => [d.ip, d.friendly_name]))
+                    }
+                    options={Object.keys(data.displays)}
+                    value={device}
+                    onChange={pick}
+                  />
+                )}
+                <Button
+                  aria-label="Add device"
+                  title="Add device"
+                  aria-expanded={adding}
+                  onClick={() => {
+                    open(!adding);
+                    fail("");
+                  }}
+                >
+                  {data.devices.length > 0 ? "+" : "Add device"}
+                </Button>
+              </div>
+              {screens.length > 1 && (
                 <Picker
-                  label="Device"
-                  names={
-                    new Map(data.devices.map((d) => [d.ip, d.friendly_name]))
-                  }
-                  options={Object.keys(data.displays)}
-                  value={device}
-                  onChange={pick}
+                  label="Display"
+                  value={"Display " + (index + 1)}
+                  options={screens.map((_, i) => "Display " + (i + 1))}
+                  onChange={(v) => {
+                    select(Number(v.slice(8)) - 1);
+                  }}
                 />
               )}
-              <Button
-                aria-label="Add device"
-                title="Add device"
-                aria-expanded={adding}
-                onClick={() => {
-                  open(!adding);
-                  fail("");
-                }}
-              >
-                {data.devices.length > 0 ? "+" : "Add device"}
-              </Button>
-            </div>
-            {screens.length > 1 && (
-              <Picker
-                label="Display"
-                value={"Display " + (index + 1)}
-                options={screens.map((_, i) => "Display " + (i + 1))}
-                onChange={(v) => {
-                  select(Number(v.slice(8)) - 1);
-                }}
-              />
-            )}
-            {adding && (
-              <DeviceForm
-                platforms={data.platforms}
-                cancel={() => open(false)}
-                done={(ip) => {
-                  pick(ip);
-                  open(false);
-                }}
-              />
-            )}
-          </section>
-          <section>
-            <h2>Clockfaces</h2>
-            <div className="faces">
-              {data.clockfaces.map((name) => (
-                <Tile
-                  key={name}
-                  name={name}
-                  active={s.face === name}
-                  onClick={() => act("face", { face: name })}
+              {adding && (
+                <DeviceForm
+                  platforms={data.platforms}
+                  cancel={() => open(false)}
+                  done={(ip) => {
+                    pick(ip);
+                    open(false);
+                  }}
                 />
-              ))}
-            </div>
-            {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
-          </section>
+              )}
+            </section>
+            <section>
+              <h2>Clockfaces</h2>
+              <div className="faces">
+                {data.clockfaces.map((name) => (
+                  <Tile
+                    key={name}
+                    name={name}
+                    active={s.face === name}
+                    onClick={() => act("face", { face: name })}
+                  />
+                ))}
+              </div>
+              {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
+            </section>
 
-          <DisplayControls
-            key={device + ":" + index}
-            on={s.on}
-            value={s.brightness}
-            commit={(value) => act("brightness", { value })}
-            toggle={() => act("power", { value: !s.on })}
-          />
-          <FaceControls
-            key={JSON.stringify([device, index, s.face])}
-            screen={s}
-            act={act}
-            adding={adding || settingsOpen}
-          />
+            <DisplayControls
+              key={device + ":" + index}
+              on={s.on}
+              value={s.brightness}
+              commit={(value) => act("brightness", { value })}
+              toggle={() => act("power", { value: !s.on })}
+            />
+            <FaceControls
+              key={JSON.stringify([device, index, s.face])}
+              screen={s}
+              act={act}
+              adding={adding || settingsOpen}
+            />
+          </div>
         </aside>
         <Monitor
           screen={s}
