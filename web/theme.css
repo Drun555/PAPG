@@ -366,3 +366,82 @@ main {
   outline: 2px solid #fff2d4;
   outline-offset: 2px;
 }
+.device-row > button:only-child {
+  width: 100%;
+  margin-inline: 0;
+}
+.device-form .form-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-form .form-actions button {
+  width: 100%;
+  margin-inline: 0;
+}
+.controls {
+  font-size: 11px;
+}
+.controls :is(input, button, [data-slot="select-value"]),
+.controls ::file-selector-button,
+[data-slot="select-content"] [role="option"] {
+  font-family: "Press Start 2P", monospace;
+}
+.screen-stage {
+  position: relative;
+}
+.ambient {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: auto;
+  transform: scale(1.08);
+  filter: blur(18px) brightness(2.4) saturate(1.4);
+  mix-blend-mode: screen;
+}
+main > nav,
+main > aside {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+main > aside > hr {
+  width: 100%;
+}
+main > nav::after,
+main > aside::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #484341;
+  pointer-events: none;
+}
+main > nav::after {
+  right: -15px;
+}
+main > aside::before {
+  left: -15px;
+}
+@media (max-width: 800px) {
+  main > aside::before {
+    inset: -15px 0 auto;
+    width: auto;
+    height: 1px;
+  }
+}
+@media (max-width: 520px) {
+  main > nav::after {
+    inset: auto 0 -15px;
+    width: auto;
+    height: 1px;
+  }
+  .screen-stage .ambient {
+    transform: scale(1.03);
+    filter: blur(12px) brightness(2.4) saturate(1.4);
+  }
+}

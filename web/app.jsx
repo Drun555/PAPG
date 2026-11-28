@@ -43,10 +43,13 @@ function Picker({ label, value, options, onChange, names, container }) {
 }
 function Monitor({ screen, error }) {
   const ref = useRef(null),
+    ambient = useRef(null),
     [w, h] = screen.size;
   useEffect(() => {
     const ctx = ref.current.getContext("2d");
     ctx.clearRect(0, 0, w, h);
+    const light = ambient.current.getContext("2d");
+    light.clearRect(0, 0, w, h);
     if (!screen.on || !screen.frame) return;
     const im = ctx.createImageData(w, h),
       rgb = atob(screen.frame);
@@ -55,6 +58,7 @@ function Monitor({ screen, error }) {
       im.data[j + 3] = 255;
     }
     ctx.putImageData(im, 0, 0);
+    light.drawImage(ref.current, 0, 0);
   }, [w, h, screen.on, screen.frame]);
   return (
     <figure>
@@ -63,11 +67,26 @@ function Monitor({ screen, error }) {
           {error}
         </p>
       )}
-      <div
-        className="monitor"
-        style={{ "--x": 100 / w + "%", "--y": 100 / h + "%" }}
-      >
-        <canvas ref={ref} width={w} height={h} aria-label="Clockface preview" />
+      <div className="screen-stage">
+        <canvas
+          aria-hidden="true"
+          className="ambient"
+          ref={ambient}
+          width={w}
+          height={h}
+          style={{ opacity: screen.on ? screen.brightness / 100 : 0 }}
+        />
+        <div
+          className="monitor"
+          style={{ "--x": 100 / w + "%", "--y": 100 / h + "%" }}
+        >
+          <canvas
+            ref={ref}
+            width={w}
+            height={h}
+            aria-label="Clockface preview"
+          />
+        </div>
       </div>
     </figure>
   );
@@ -145,7 +164,7 @@ function FaceControls({ screen, act, adding }) {
     };
   }, []);
   return (
-    <div className="controls">
+    <div className="controls pixel-font">
       {screen.controls.map((c) => {
         const submit = (value) => act("input", { id: c.id, value });
         if (c.type === "button")
