@@ -112,10 +112,15 @@ fn handle(mut req: Request, app: &mut App) -> Result<()> {
             "text/html",
             include_bytes!("../web/index.html").to_vec(),
         ),
-        ("GET", "/pixelact.css") => (
+        ("GET", "/app.js") => (
+            200,
+            "text/javascript",
+            include_bytes!("../web/app.min.js").to_vec(),
+        ),
+        ("GET", "/app.css") => (
             200,
             "text/css",
-            include_bytes!("../web/pixelact.css").to_vec(),
+            include_bytes!("../web/app.min.css").to_vec(),
         ),
         ("GET", "/pixel.woff2") => (
             200,

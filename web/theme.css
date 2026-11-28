@@ -1,0 +1,222 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "./vendor/pixelact/components/ui/pixelact-ui/styles/styles.css";
+@import "./vendor/pixelact/components/ui/pixelact-ui/button/button.css";
+@source "./vendor/pixelact/components";
+@source "./app.jsx";
+@theme {
+  --color-background: #2e2e2e;
+  --color-foreground: #efefef;
+  --color-popover: #2e2e2e;
+  --color-popover-foreground: #efefef;
+  --color-ring: #a2a2a2;
+  --color-muted-foreground: #bfbfbf;
+  --color-accent: #505050;
+  --color-accent-foreground: white;
+}
+@font-face {
+  font-family: "Press Start 2P";
+  src: url("/pixel.woff2");
+}
+:root {
+  color-scheme: dark;
+  --color-background: #312f30;
+  --color-foreground: #f1ede6;
+  --color-accent: #504539;
+  --color-accent-foreground: #fff4df;
+  --color-ring: #dfa656;
+  --default-inner-border-color: #af946f;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #191819;
+  color: var(--color-foreground);
+  font: 15px system-ui;
+}
+header,
+main,
+.device-form {
+  max-width: 1360px;
+  margin: auto;
+  padding: 25px 5vw;
+}
+header,
+.row,
+figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  border-bottom: 1px solid #494445;
+}
+header b,
+h2,
+figcaption {
+  font-family: "Press Start 2P", monospace;
+}
+header b {
+  font-size: 22px;
+  color: #f2be77;
+}
+header small {
+  margin-left: 16px;
+  color: #c1b9ae;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(200px, 2.6fr) minmax(
+      200px,
+      1.2fr
+    );
+  gap: 30px;
+  align-items: start;
+  padding-top: 7vh;
+}
+h2,
+figcaption {
+  font-size: 11px;
+  line-height: 1.8;
+}
+h2 {
+  margin: 0 0 16px;
+  color: #cec4b9;
+}
+section + section {
+  margin-top: 30px;
+}
+figure {
+  margin: 0;
+}
+.monitor {
+  border: 2px solid #6e6760;
+  padding: 4px;
+  background: #101010;
+  position: relative;
+}
+canvas {
+  width: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.monitor:after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, #0003 1px, transparent 1px),
+    linear-gradient(to bottom, #0003 1px, transparent 1px);
+  background-size: var(--x) var(--y);
+}
+figcaption {
+  font-size: 9px;
+  margin-top: 14px;
+}
+.field {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0;
+}
+.pixel__button {
+  white-space: normal;
+  font-size: 10px;
+  color: #241f1b;
+  background: #e0d8ca;
+  border: 0;
+}
+.pixel__button[data-held="true"],
+.pixel__button:active {
+  background: #e6b46f;
+  transform: translateY(3px);
+  box-shadow: inset 2px 2px #755737;
+}
+kbd {
+  border: 1px solid currentColor;
+  border-bottom-width: 3px;
+  padding: 2px 4px;
+  font: inherit;
+}
+button[data-held="true"] kbd {
+  border-bottom-width: 1px;
+}
+[data-slot="select-trigger"],
+.pixel__input,
+[role="option"] {
+  font-size: 11px;
+}
+.faces {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.faces button {
+  height: auto;
+  width: auto;
+  display: block;
+  padding: 5px;
+  overflow-wrap: anywhere;
+}
+.faces img {
+  width: 100%;
+  display: block;
+  image-rendering: pixelated;
+  margin-bottom: 7px;
+}
+.faces [aria-pressed="true"] {
+  outline: 2px solid #f3b55d;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #544d47;
+  margin: 24px 0;
+}
+input[type="range"] {
+  accent-color: #e5ab59;
+  width: 100%;
+}
+.controls {
+  display: grid;
+  gap: 8px;
+}
+output {
+  color: #f1c387;
+}
+.device-form {
+  display: flex;
+  align-items: end;
+  gap: 18px;
+  flex-wrap: wrap;
+  background: #252324;
+}
+.device-form .field {
+  margin: 0;
+}
+[role="alert"] {
+  color: #ffc294;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: 1fr 2fr;
+  }
+  aside {
+    grid-column: 1/-1;
+  }
+  header small {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  main {
+    grid-template-columns: 1fr;
+    padding-top: 24px;
+  }
+  .faces {
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  }
+}

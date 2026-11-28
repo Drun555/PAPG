@@ -2,3 +2,4 @@
 /target/
 /devices.json*
 /state/
+/web/node_modules/
