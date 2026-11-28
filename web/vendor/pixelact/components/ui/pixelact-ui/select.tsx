@@ -105,6 +105,7 @@ function SelectTrigger({
 export interface SelectContentProps
   extends React.ComponentProps<typeof SelectPrimitive.Content>,
     VariantProps<typeof inputVariants> {
+  container?: HTMLElement | null;
   asChild?: boolean;
 }
 

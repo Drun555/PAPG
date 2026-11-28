@@ -9,6 +9,8 @@ use std::{collections::BTreeMap, fs, io::Read, net::IpAddr, path::Path, sync::Ar
 use tiny_http::{Header, Request, Response, Server};
 #[derive(Clone, Serialize, Deserialize)]
 struct Device {
+    #[serde(default)]
+    friendly_name: String,
     ip: IpAddr,
     platform: String,
 }

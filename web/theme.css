@@ -36,9 +36,8 @@ body {
   color: var(--color-foreground);
   font: 15px system-ui;
 }
-header,
-main,
-.device-form {
+main {
+  width: 100%;
   max-width: 1360px;
   margin: auto;
   padding: 25px 5vw;
@@ -75,7 +74,6 @@ main {
     );
   gap: 30px;
   align-items: start;
-  padding-top: 7vh;
 }
 h2,
 figcaption {
@@ -296,4 +294,75 @@ output {
 .power-switch:focus-visible {
   outline: 2px solid #f1c387;
   outline-offset: 3px;
+}
+
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+main {
+  align-items: center;
+}
+.controls,
+.controls .field,
+.device-form .field {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.controls .pixel__button,
+.controls .pixel__input,
+.controls .box-shadow-margin,
+.device-form .field .box-shadow-margin {
+  width: 100%;
+  min-width: 0;
+  margin-inline: 0;
+}
+.device-dialog {
+  width: min(24rem, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 2px solid #665d52;
+  color: var(--color-foreground);
+  background: #252324;
+  box-shadow: 5px 5px #100f10;
+}
+.device-dialog::backdrop {
+  background: #080708b8;
+}
+.device-dialog .device-form {
+  margin: 0;
+  padding: 22px;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-form h2 {
+  margin: 0;
+}
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.faces button.pixel__button {
+  box-sizing: border-box;
+  margin: 4px;
+  width: calc(100% - 8px);
+  border: 2px solid #756b5f;
+  padding: 5px;
+  box-shadow: 0 0 0 3px #100f10;
+}
+.faces button.pixel__button::after {
+  display: none;
+}
+.faces button[aria-pressed="true"] {
+  border-color: #f3b55d;
+  outline: none;
+}
+.faces button:focus-visible {
+  outline: 2px solid #fff2d4;
+  outline-offset: 2px;
 }

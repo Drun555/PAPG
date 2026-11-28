@@ -25,16 +25,16 @@ async function api(path, body) {
   if (!response.ok) throw Error(value.error);
   return value;
 }
-function Picker({ label, value, options, onChange }) {
+function Picker({ label, value, options, onChange, names, container }) {
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger aria-label={label}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent container={container}>
         {options.map((v) => (
           <SelectItem key={v} value={v}>
-            {v}
+            {names?.get(v) || v}
           </SelectItem>
         ))}
       </SelectContent>
@@ -197,40 +197,65 @@ function FaceControls({ screen, act, adding }) {
     </div>
   );
 }
-function DeviceForm({ platforms, done, cancel, fail }) {
+function DeviceForm({ platforms, done, cancel }) {
   const [platform, set] = useState(platforms[0]);
+  const [dialog, setDialog] = useState(null);
+  const [error, fail] = useState("");
+  useEffect(() => {
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [dialog]);
   return (
-    <form
-      className="device-form"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const ip = e.currentTarget.elements.ip.value.trim();
-        try {
-          await api("device", { ip, platform });
-          done(ip);
-        } catch (e) {
-          fail(e.message);
-        }
-      }}
+    <dialog
+      ref={setDialog}
+      className="device-dialog"
+      aria-labelledby="add-title"
+      onCancel={cancel}
     >
-      <label className="field">
-        IP address
-        <Input name="ip" autoFocus required placeholder="192.168.1.64" />
-      </label>
-      <div className="field">
-        Platform
-        <Picker
-          label="Platform"
-          options={platforms}
-          value={platform}
-          onChange={set}
-        />
-      </div>
-      <Button type="submit">Add device</Button>
-      <Button type="button" onClick={cancel}>
-        Cancel
-      </Button>
-    </form>
+      <form
+        className="device-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const friendly_name =
+            e.currentTarget.elements.friendly_name.value.trim();
+          const ip = e.currentTarget.elements.ip.value.trim();
+          try {
+            await api("device", { ip, platform, friendly_name });
+            done(ip);
+          } catch (e) {
+            fail(e.message);
+          }
+        }}
+      >
+        <h2 id="add-title">Add device</h2>
+        <label className="field">
+          Friendly name
+          <Input name="friendly_name" placeholder="Desk display" autoFocus />
+        </label>
+        <label className="field">
+          IP address
+          <Input name="ip" required placeholder="192.168.1.64" />
+        </label>
+        <div className="field">
+          Platform
+          <Picker
+            container={dialog}
+            label="Platform"
+            options={platforms}
+            value={platform}
+            onChange={set}
+          />
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="form-actions">
+          <Button type="submit">Add device</Button>
+          <Button type="button" onClick={cancel}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 function DisplayControls({ value, commit, on, toggle }) {
@@ -349,6 +374,9 @@ function App() {
               {data.devices.length > 0 && (
                 <Picker
                   label="Device"
+                  names={
+                    new Map(data.devices.map((d) => [d.ip, d.friendly_name]))
+                  }
                   options={Object.keys(data.displays)}
                   value={device}
                   onChange={pick}
@@ -379,7 +407,6 @@ function App() {
             {adding && (
               <DeviceForm
                 platforms={data.platforms}
-                fail={fail}
                 cancel={() => open(false)}
                 done={(ip) => {
                   pick(ip);
