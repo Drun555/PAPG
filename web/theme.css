@@ -220,3 +220,80 @@ output {
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   }
 }
+.device-row,
+.display-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.device-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.device-row button[aria-label="Add device"] {
+  flex-shrink: 0;
+}
+.device-form {
+  display: grid;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+}
+.preview-error {
+  text-align: center;
+  margin: 0 0 12px;
+  color: #ffc294;
+}
+.display-controls {
+  border: 2px solid #494444;
+  background: #272526;
+  padding: 12px;
+  box-shadow: 3px 3px #100f10;
+}
+.display-controls input {
+  min-width: 0;
+  flex: 1;
+}
+.display-controls output {
+  font:
+    10px "Press Start 2P",
+    monospace;
+  min-width: 4ch;
+  text-align: right;
+}
+.sun {
+  color: #e3ba7e;
+  font-size: 20px;
+}
+.power-switch {
+  flex: none;
+  cursor: pointer;
+  position: relative;
+  height: 22px;
+  width: 40px;
+  border: 2px solid #131212;
+  background: #565254;
+  box-shadow: 1px 2px #100f10;
+  padding: 0;
+}
+.power-switch span {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  background: #ddd4c6;
+  box-shadow: inset -2px -2px #958b7b;
+}
+.power-switch[aria-checked="true"] {
+  background: #bc8845;
+}
+.power-switch[aria-checked="true"] span {
+  left: 20px;
+  background: #fff2d4;
+}
+.power-switch:focus-visible {
+  outline: 2px solid #f1c387;
+  outline-offset: 3px;
+}

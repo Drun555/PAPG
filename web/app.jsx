@@ -41,7 +41,7 @@ function Picker({ label, value, options, onChange }) {
     </Select>
   );
 }
-function Monitor({ screen }) {
+function Monitor({ screen, error }) {
   const ref = useRef(null),
     [w, h] = screen.size;
   useEffect(() => {
@@ -58,18 +58,17 @@ function Monitor({ screen }) {
   }, [w, h, screen.on, screen.frame]);
   return (
     <figure>
+      {error && (
+        <p role="alert" className="preview-error">
+          {error}
+        </p>
+      )}
       <div
         className="monitor"
         style={{ "--x": 100 / w + "%", "--y": 100 / h + "%" }}
       >
         <canvas ref={ref} width={w} height={h} aria-label="Clockface preview" />
       </div>
-      <figcaption>
-        <span>
-          {w} × {h} px
-        </span>
-        {screen.face.slice(0, -4)}
-      </figcaption>
     </figure>
   );
 }
@@ -79,7 +78,10 @@ function Tile({ name, active, onClick }) {
     let live = true;
     api("thumbnail", { name })
       .then((v) => {
-        if (live) set(v);
+        if (live) {
+          set(v);
+          setConnectionError("");
+        }
       })
       .catch(() => {});
     return () => {
@@ -195,9 +197,8 @@ function FaceControls({ screen, act, adding }) {
     </div>
   );
 }
-function DeviceForm({ platforms, done, cancel }) {
-  const [platform, set] = useState(platforms[0]),
-    [error, fail] = useState("");
+function DeviceForm({ platforms, done, cancel, fail }) {
+  const [platform, set] = useState(platforms[0]);
   return (
     <form
       className="device-form"
@@ -229,11 +230,10 @@ function DeviceForm({ platforms, done, cancel }) {
       <Button type="button" onClick={cancel}>
         Cancel
       </Button>
-      {error && <p role="alert">{error}</p>}
     </form>
   );
 }
-function Brightness({ value, commit }) {
+function DisplayControls({ value, commit, on, toggle }) {
   const [draft, setDraft] = useState(null),
     ref = useRef(null),
     handler = useRef(commit);
@@ -253,22 +253,42 @@ function Brightness({ value, commit }) {
     };
   }, []);
   return (
-    <label className="field">
-      Brightness <output>{draft ?? value}%</output>
+    <div
+      className="display-controls"
+      role="group"
+      aria-label="Display controls"
+    >
+      <span aria-hidden="true" className="sun">
+        ☀
+      </span>
       <input
         ref={ref}
+        aria-label="Brightness"
         type="range"
         min="0"
         max="100"
         value={draft ?? value}
         onChange={(e) => setDraft(+e.target.value)}
       />
-    </label>
+      <output aria-hidden="true">{draft ?? value}%</output>
+      <button
+        type="button"
+        role="switch"
+        aria-label="Power"
+        title="Power"
+        aria-checked={on}
+        onClick={toggle}
+        className="power-switch"
+      >
+        <span />
+      </button>
+    </div>
   );
 }
 function App() {
   const [data, set] = useState(null),
     [error, fail] = useState(""),
+    [connectionError, setConnectionError] = useState(""),
     [chosen, choose] = useState(localStorage.device || "Preview"),
     [display, select] = useState(0),
     [adding, open] = useState(false);
@@ -278,9 +298,12 @@ function App() {
     async function poll() {
       try {
         const v = await api("state");
-        if (live) set(v);
+        if (live) {
+          set(v);
+          setConnectionError("");
+        }
       } catch (e) {
-        if (live) fail(e.message);
+        if (live) setConnectionError(e.message);
       } finally {
         if (live) timer = setTimeout(poll, 250);
       }
@@ -291,12 +314,18 @@ function App() {
       clearTimeout(timer);
     };
   }, []);
-  if (!data) return <p role="status">{error || "Connecting…"}</p>;
+  if (!data)
+    return (
+      <p className="preview-error" role={connectionError ? "alert" : "status"}>
+        {connectionError || "Connecting…"}
+      </p>
+    );
   const device = data.displays[chosen] ? chosen : "Preview",
     screens = data.displays[device],
     index = screens[display] ? display : 0,
     s = screens[index];
   function pick(ip) {
+    fail("");
     choose(ip);
     localStorage.device = ip;
     select(0);
@@ -312,35 +341,31 @@ function App() {
   }
   return (
     <>
-      <header>
-        <div>
-          <b>PAPG</b>
-          <small>Platform Agnostic Pixels Generator</small>
-        </div>
-        <Button aria-expanded={adding} onClick={() => open(!adding)}>
-          + Add device
-        </Button>
-      </header>
-      {adding && (
-        <DeviceForm
-          platforms={data.platforms}
-          cancel={() => open(false)}
-          done={(ip) => {
-            pick(ip);
-            open(false);
-          }}
-        />
-      )}
       <main>
         <nav>
           <section>
-            <h2>Device</h2>
-            <Picker
-              label="Device"
-              options={Object.keys(data.displays)}
-              value={device}
-              onChange={pick}
-            />
+            {data.devices.length > 0 && <h2>Device</h2>}
+            <div className="device-row">
+              {data.devices.length > 0 && (
+                <Picker
+                  label="Device"
+                  options={Object.keys(data.displays)}
+                  value={device}
+                  onChange={pick}
+                />
+              )}
+              <Button
+                aria-label="Add device"
+                title="Add device"
+                aria-expanded={adding}
+                onClick={() => {
+                  open(!adding);
+                  fail("");
+                }}
+              >
+                {data.devices.length > 0 ? "+" : "Add device"}
+              </Button>
+            </div>
             {screens.length > 1 && (
               <Picker
                 label="Display"
@@ -348,6 +373,17 @@ function App() {
                 options={screens.map((_, i) => "Display " + (i + 1))}
                 onChange={(v) => {
                   select(Number(v.slice(8)) - 1);
+                }}
+              />
+            )}
+            {adding && (
+              <DeviceForm
+                platforms={data.platforms}
+                fail={fail}
+                cancel={() => open(false)}
+                done={(ip) => {
+                  pick(ip);
+                  open(false);
                 }}
               />
             )}
@@ -367,21 +403,22 @@ function App() {
             {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
           </section>
         </nav>
-        <Monitor screen={s} />
+        <Monitor
+          screen={s}
+          error={
+            connectionError ||
+            error ||
+            (!["Ready", "Connected"].includes(s.status) && s.status)
+          }
+        />
         <aside>
-          <h2>Display controls</h2>
-          <div role="status">{s.status}</div>
-          <Brightness
+          <DisplayControls
             key={device + ":" + index}
+            on={s.on}
             value={s.brightness}
             commit={(value) => act("brightness", { value })}
+            toggle={() => act("power", { value: !s.on })}
           />
-          <div className="row">
-            Power
-            <Button onClick={() => act("power", { value: !s.on })}>
-              {s.on ? "On" : "Off"}
-            </Button>
-          </div>
           <hr />
           <FaceControls
             key={JSON.stringify([device, index, s.face])}
@@ -389,7 +426,6 @@ function App() {
             act={act}
             adding={adding}
           />
-          {error && <p role="alert">{error}</p>}
         </aside>
       </main>
     </>
