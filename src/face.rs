@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use chrono::{Local, Timelike};
+use chrono::{Datelike, Local, Timelike};
 use mlua::{Function, Lua, LuaSerdeExt, Table};
 use papg_engine::{Canvas, Font, Image, LUA_RUNTIME};
 use serde_json::{json, Value};
@@ -426,7 +426,16 @@ impl Face {
     fn call_at(&mut self, name: &str, id: &str, lead: Duration) -> Result<()> {
         let now = Local::now() + chrono::Duration::from_std(lead)?;
         let c = self.surface.borrow();
-        let ctx = json!({"width":c.width(),"height":c.height(),"elapsed_ms":(self.start.elapsed()+lead).as_millis() as u64,"frame_count":self.frame,"inputs":self.inputs,"time":{"hour":now.hour(),"min":now.minute(),"sec":now.second()}});
+        let ctx = json!({
+            "width": c.width(), "height": c.height(),
+            "elapsed_ms": (self.start.elapsed() + lead).as_millis() as u64,
+            "frame_count": self.frame, "inputs": self.inputs,
+            "time": {
+                "hour": now.hour(), "min": now.minute(), "sec": now.second(),
+                "year": now.year(), "month": now.month(), "day": now.day(),
+                "timestamp": now.timestamp(),
+            }
+        });
         drop(c);
         self.lua
             .globals()

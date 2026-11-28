@@ -1,6 +1,7 @@
 //! Shared external data snapshots. The player only reads memory.
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use chrono::{DateTime, Local, NaiveDate, TimeDelta, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -305,6 +306,63 @@ fn poll(weak: Weak<Mutex<Snapshot>>, mut refresh: impl FnMut(&Entry)) {
     }
 }
 type Artwork = Option<((String, Value, Value), String)>;
+
+#[derive(Serialize)]
+struct CalendarEvent<'a> {
+    summary: &'a str,
+    start_at: i64,
+    end_at: i64,
+    start_time: String,
+    all_day: bool,
+}
+
+fn local_day_start(date: NaiveDate) -> Option<DateTime<Local>> {
+    let midnight = date.and_hms_opt(0, 0, 0)?;
+    // A time-zone transition can make midnight ambiguous or skip it entirely.
+    (0..=1440).find_map(|minutes| {
+        let time = midnight.checked_add_signed(TimeDelta::minutes(minutes))?;
+        Local.from_local_datetime(&time).earliest()
+    })
+}
+
+fn calendar_boundary(value: &Value) -> Option<(DateTime<Local>, bool)> {
+    if let Some(date) = value["date"].as_str() {
+        return Some((local_day_start(date.parse().ok()?)?, true));
+    }
+    let time = DateTime::parse_from_rfc3339(value["dateTime"].as_str()?).ok()?;
+    Some((time.with_timezone(&Local), false))
+}
+
+fn calendar_events<'a>(
+    reply: &'a [Value],
+    day_start: DateTime<Local>,
+    day_end: DateTime<Local>,
+) -> Vec<CalendarEvent<'a>> {
+    let mut events: Vec<_> = reply
+        .iter()
+        .filter_map(|event| {
+            let (start, all_day) = calendar_boundary(&event["start"])?;
+            let (end, _) = calendar_boundary(&event["end"])?;
+            if start >= day_end
+                || end <= day_start
+                || end < start
+                || (!all_day && start < day_start)
+            {
+                return None;
+            }
+            Some(CalendarEvent {
+                summary: event["summary"].as_str().unwrap_or(""),
+                start_at: start.timestamp(),
+                end_at: end.timestamp(),
+                start_time: start.format("%H:%M").to_string(),
+                all_day,
+            })
+        })
+        .collect();
+    events.sort_by_key(|event| event.start_at);
+    events
+}
+
 impl Client {
     fn refresh(&self, id: &str, entry: &Entry, artwork: &mut Artwork) {
         match self.fetch(id) {
@@ -349,7 +407,30 @@ impl Client {
         image::load_from_memory(&bytes)?;
         Ok(STANDARD.encode(bytes))
     }
+    fn calendar(&self, id: &str) -> Result<Value> {
+        let date = Local::now().date_naive();
+        let day_start = local_day_start(date).context("Invalid calendar start date")?;
+        let day_end = date
+            .succ_opt()
+            .and_then(local_day_start)
+            .context("Invalid calendar end date")?;
+        let mut url = self.base.join(&format!("/api/calendars/{id}"))?;
+        url.query_pairs_mut()
+            .append_pair("start", &day_start.to_rfc3339())
+            .append_pair("end", &day_end.to_rfc3339());
+        let reply: Vec<Value> = self
+            .http
+            .get(url.as_str())
+            .header("Authorization", &self.auth)
+            .call()?
+            .body_mut()
+            .read_json()?;
+        Ok(json!({"date": date.to_string(), "events": calendar_events(&reply, day_start, day_end)}))
+    }
     fn fetch(&self, id: &str) -> Result<(Value, Option<String>)> {
+        if id.starts_with("calendar.") {
+            return Ok((self.calendar(id)?, None));
+        }
         if id.starts_with("todo.") {
             let url = self
                 .base
@@ -427,6 +508,35 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_returns_sorted_events_for_the_local_day() {
+        let day = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+        let start = local_day_start(day).unwrap();
+        let end = local_day_start(day.succ_opt().unwrap()).unwrap();
+        let timed = |summary, start: DateTime<Local>, end: DateTime<Local>| {
+            json!({"summary":summary,"start":{"dateTime":start.to_rfc3339()},
+                   "end":{"dateTime":end.to_rfc3339()}})
+        };
+        let hour = TimeDelta::hours(1);
+        let reply = [
+            timed("Later", start + hour * 3, start + hour * 4),
+            timed("Tomorrow", end, end + hour),
+            timed("Previous night", start - hour, start + hour),
+            timed("Earlier", start + hour, start + hour * 2),
+            json!({"summary":"All day","start":{"date":"2026-01-14"},"end":{"date":"2026-01-16"}}),
+            json!({"summary":"Ended at midnight","start":{"date":"2026-01-14"},"end":{"date":"2026-01-15"}}),
+            json!({"summary":"Invalid","start":{"dateTime":"oops"}}),
+        ];
+        let events = calendar_events(&reply, start, end);
+        assert_eq!(
+            events.iter().map(|event| event.summary).collect::<Vec<_>>(),
+            ["All day", "Earlier", "Later"]
+        );
+        assert!(events[0].all_day);
+        assert!(!events[1].all_day);
+        assert_eq!(events[1].start_at, (start + hour).timestamp());
+    }
 
     #[test]
     fn shared_interval_follows_active_watches() {
