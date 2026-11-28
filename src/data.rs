@@ -307,7 +307,7 @@ impl Client {
                 .http
                 .post(url.as_str())
                 .header("Authorization", &self.auth)
-                .send_json(json!({"entity_id":id,"status":"needs_action"}))?
+                .send_json(json!({"entity_id":id,"status":["needs_action","completed"]}))?
                 .body_mut()
                 .read_json()?;
             let items = reply["service_response"][id]["items"]
@@ -317,7 +317,13 @@ impl Client {
                 Value::Array(
                     items
                         .iter()
-                        .map(|i| json!({"uid":i["uid"],"summary":i["summary"]}))
+                        .map(|item| {
+                            json!({
+                                "uid": item["uid"],
+                                "summary": item["summary"],
+                                "checked": item["status"] == "completed",
+                            })
+                        })
                         .collect(),
                 ),
                 None,
