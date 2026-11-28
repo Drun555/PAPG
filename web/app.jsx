@@ -31,7 +31,10 @@ function Picker({ label, value, options, onChange, names, container }) {
       <SelectTrigger aria-label={label}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent container={container}>
+      <SelectContent
+        container={container}
+        className={container === undefined ? "sidebar-options" : undefined}
+      >
         {options.map((v) => (
           <SelectItem key={v} value={v}>
             {names?.get(v) || v}
@@ -213,10 +216,13 @@ function FaceControls({ screen, act, adding }) {
   };
   return (
     <div className="controls pixel-font">
-      {screen.controls.filter(c => !c.isSetting).map(render)}
-      {screen.controls.some(c => c.isSetting) && <details><summary>Settings</summary>
-        {screen.controls.filter(c => c.isSetting).map(render)}
-      </details>}
+      {screen.controls.filter((c) => !c.isSetting).map(render)}
+      {screen.controls.some((c) => c.isSetting) && (
+        <details>
+          <summary>Settings</summary>
+          {screen.controls.filter((c) => c.isSetting).map(render)}
+        </details>
+      )}
     </div>
   );
 }
@@ -303,22 +309,50 @@ function SettingsForm({ settings, close, onSave }) {
     }
   }
   return (
-    <dialog ref={dialog} className="device-dialog" aria-labelledby="settings-title"
-      onCancel={event => { if (saving) event.preventDefault(); else close(); }}>
+    <dialog
+      ref={dialog}
+      className="device-dialog"
+      aria-labelledby="settings-title"
+      onCancel={(event) => {
+        if (saving) event.preventDefault();
+        else close();
+      }}
+    >
       <form className="device-form" onSubmit={save}>
         <h2 id="settings-title">Settings</h2>
-        <label className="field">Home Assistant URL
-          <Input name="url" type="url" required autoFocus defaultValue={settings.url}
-            placeholder="http://homeassistant.local:8123" />
+        <label className="field">
+          Home Assistant URL
+          <Input
+            name="url"
+            type="url"
+            required
+            autoFocus
+            defaultValue={settings.url}
+            placeholder="http://homeassistant.local:8123"
+          />
         </label>
-        <label className="field">Access token
-          <Input name="token" type="password" autoComplete="new-password" required={!settings.has_token}
-            placeholder={settings.has_token ? "Keep saved token" : "Long-lived access token"} />
+        <label className="field">
+          Access token
+          <Input
+            name="token"
+            type="password"
+            autoComplete="new-password"
+            required={!settings.has_token}
+            placeholder={
+              settings.has_token
+                ? "Keep saved token"
+                : "Long-lived access token"
+            }
+          />
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="form-actions">
-          <Button type="submit" disabled={saving}>Save</Button>
-          <Button type="button" disabled={saving} onClick={close}>Cancel</Button>
+          <Button type="submit" disabled={saving}>
+            Save
+          </Button>
+          <Button type="button" disabled={saving} onClick={close}>
+            Cancel
+          </Button>
         </div>
       </form>
     </dialog>
@@ -435,12 +469,19 @@ function App() {
     <>
       <main>
         <aside className="sidebar" aria-label="Device and clockface controls">
-          <Button aria-haspopup="dialog" onClick={() => showSettings(true)}>Settings</Button>
-          {settingsOpen && <SettingsForm settings={data.settings} close={() => showSettings(false)}
-            onSave={settings => {
-              set(previous => ({ ...previous, settings }));
-              showSettings(false);
-            }} />}
+          <Button aria-haspopup="dialog" onClick={() => showSettings(true)}>
+            Settings
+          </Button>
+          {settingsOpen && (
+            <SettingsForm
+              settings={data.settings}
+              close={() => showSettings(false)}
+              onSave={(settings) => {
+                set((previous) => ({ ...previous, settings }));
+                showSettings(false);
+              }}
+            />
+          )}
           <section>
             {data.devices.length > 0 && <h2>Device</h2>}
             <div className="device-row">

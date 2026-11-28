@@ -393,3 +393,41 @@ output {
     filter: blur(12px) brightness(2.4) saturate(1.4);
   }
 }
+
+.sidebar :is(.pixel__input, [data-slot="select-trigger"]):not(dialog *),
+.sidebar-options {
+  color-scheme: light;
+  --color-background: #e0d8ca;
+  --color-foreground: #241f1b;
+  --color-muted-foreground: #60574b;
+  --color-accent: #edc793;
+  --color-accent-foreground: #241f1b;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+.sidebar .pixel__input:not(dialog *)::placeholder {
+  color: var(--color-muted-foreground);
+  opacity: 1;
+}
+.sidebar
+  :is(.pixel__input, [data-slot="select-trigger"]):not(dialog *):focus-visible {
+  outline: 2px solid #f3b55d;
+  outline-offset: 2px;
+}
+.sidebar-options [role="option"][data-highlighted] {
+  background: var(--color-accent);
+  color: var(--color-accent-foreground);
+}
+.sidebar .display-controls input[type="range"] {
+  color-scheme: light;
+}
+.sidebar .power-switch {
+  background: #d0c7b8;
+}
+.sidebar .power-switch[aria-checked="true"] {
+  background: #edbd7d;
+}
+.sidebar .power-switch span {
+  background: #51463a;
+  box-shadow: inset -2px -2px #312a24;
+}
