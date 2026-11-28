@@ -1,7 +1,9 @@
 //! Shared Home Assistant snapshots. The player only reads memory.
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, Weak},
@@ -20,12 +22,22 @@ static ENTRIES: LazyLock<Mutex<HashMap<String, Weak<Mutex<Snapshot>>>>> =
 
 #[derive(Default)]
 pub struct Requests {
+    generation: Option<u64>,
     watched: HashMap<String, (Entry, u64)>,
     drawn: Option<std::collections::HashSet<String>>,
     pinned: std::collections::HashSet<String>,
 }
 impl Requests {
     pub fn changed(&mut self) -> bool {
+        if self
+            .generation
+            .is_some_and(|g| g != GENERATION.load(Ordering::Acquire))
+        {
+            self.watched.clear();
+            self.pinned.clear();
+            self.generation = None;
+            return true;
+        }
         let mut changed = false;
         for (entry, seen) in self.watched.values_mut() {
             let revision = entry.lock().unwrap().revision;
@@ -38,11 +50,14 @@ impl Requests {
         if provider != "home_assistant" || !valid_id(id) {
             return None;
         }
+        self.generation
+            .get_or_insert_with(|| GENERATION.load(Ordering::Acquire));
         if !self.watched.contains_key(id) {
             if self.watched.len() >= 32 {
                 return None;
             }
-            let client = CLIENT.as_ref()?;
+            let current = CLIENT.lock().unwrap();
+            let client = current.clone()?;
             let mut entries = ENTRIES.lock().unwrap();
             entries.retain(|_, e| e.strong_count() > 0);
             let entry = match entries.get(id).and_then(Weak::upgrade) {
@@ -96,19 +111,83 @@ struct Client {
     auth: String,
     http: ureq::Agent,
 }
-static CLIENT: LazyLock<Option<Client>> = LazyLock::new(|| {
-    let base = Url::parse(&std::env::var("PAPG_HA_URL").ok()?).ok()?;
-    let auth = format!("Bearer {}", std::env::var("PAPG_HA_TOKEN").ok()?);
-    Some(Client {
-        base,
-        auth,
-        http: ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(6)))
-            .max_redirects(0)
-            .build()
-            .into(),
-    })
-});
+static CLIENT: Mutex<Option<Arc<Client>>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Settings {
+    url: String,
+    token: String,
+}
+impl Settings {
+    pub fn load() -> Result<Self> {
+        let settings: Self = match std::fs::read("home-assistant.json") {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("Invalid home-assistant.json")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self {
+                url: std::env::var("PAPG_HA_URL").unwrap_or_default(),
+                token: std::env::var("PAPG_HA_TOKEN").unwrap_or_default(),
+            },
+            Err(e) => return Err(e.into()),
+        };
+        settings.apply();
+        Ok(settings)
+    }
+    pub fn public(&self) -> Value {
+        json!({"url":self.url,"has_token":!self.token.is_empty()})
+    }
+    pub fn save(&mut self, body: Value) -> Result<()> {
+        use std::io::Write;
+        let mut next: Self = serde_json::from_value(body)?;
+        let base = Url::parse(next.url.trim()).context("Enter a valid Home Assistant URL")?;
+        ensure!(
+            matches!(base.scheme(), "http" | "https")
+                && base.has_host()
+                && base.username().is_empty()
+                && base.password().is_none()
+                && base.path() == "/"
+                && base.query().is_none()
+                && base.fragment().is_none(),
+            "Enter an HTTP or HTTPS origin without credentials or a path"
+        );
+        next.url = base.origin().ascii_serialization();
+        next.token = next.token.trim().to_owned();
+        if next.token.is_empty()
+            && Url::parse(&self.url).is_ok_and(|old| old.origin() == base.origin())
+        {
+            next.token.clone_from(&self.token);
+        }
+        ensure!(
+            !next.token.is_empty() && next.token.bytes().all(|b| b.is_ascii_graphic()),
+            "Enter a valid access token for this server"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(".")?;
+        file.write_all(&serde_json::to_vec(&next)?)?;
+        file.as_file().sync_all()?;
+        file.persist("home-assistant.json")?;
+        next.apply();
+        *self = next;
+        Ok(())
+    }
+    fn apply(&self) {
+        let mut current = CLIENT.lock().unwrap();
+        *current = Url::parse(&self.url)
+            .ok()
+            .filter(|_| !self.token.is_empty())
+            .map(|base| {
+                Arc::new(Client {
+                    base,
+                    auth: format!("Bearer {}", self.token),
+                    http: ureq::Agent::config_builder()
+                        .timeout_global(Some(Duration::from_secs(6)))
+                        .max_redirects(0)
+                        .build()
+                        .into(),
+                })
+            });
+        ENTRIES.lock().unwrap().clear();
+        GENERATION.fetch_add(1, Ordering::Release);
+    }
+}
 fn publish(entry: &Entry, value: Option<Value>) {
     let mut snapshot = entry.lock().unwrap();
     if snapshot.value.as_deref() != value.as_ref() {

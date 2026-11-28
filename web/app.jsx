@@ -281,6 +281,49 @@ function DeviceForm({ platforms, done, cancel }) {
     </dialog>
   );
 }
+function SettingsForm({ settings, close, onSave }) {
+  const dialog = useRef(null);
+  const [error, fail] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  async function save(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setSaving(true);
+    fail("");
+    try {
+      onSave(await api("settings", Object.fromEntries(fields)));
+    } catch (error) {
+      fail(error.message);
+      setSaving(false);
+    }
+  }
+  return (
+    <dialog ref={dialog} className="device-dialog" aria-labelledby="settings-title"
+      onCancel={event => { if (saving) event.preventDefault(); else close(); }}>
+      <form className="device-form" onSubmit={save}>
+        <h2 id="settings-title">Settings</h2>
+        <label className="field">Home Assistant URL
+          <Input name="url" type="url" required autoFocus defaultValue={settings.url}
+            placeholder="http://homeassistant.local:8123" />
+        </label>
+        <label className="field">Access token
+          <Input name="token" type="password" autoComplete="new-password" required={!settings.has_token}
+            placeholder={settings.has_token ? "Keep saved token" : "Long-lived access token"} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <div className="form-actions">
+          <Button type="submit" disabled={saving}>Save</Button>
+          <Button type="button" disabled={saving} onClick={close}>Cancel</Button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
 function DisplayControls({ value, commit, on, toggle }) {
   const [draft, setDraft] = useState(null),
     ref = useRef(null),
@@ -339,7 +382,8 @@ function App() {
     [connectionError, setConnectionError] = useState(""),
     [chosen, choose] = useState(localStorage.device || "Preview"),
     [display, select] = useState(0),
-    [adding, open] = useState(false);
+    [adding, open] = useState(false),
+    [settingsOpen, showSettings] = useState(false);
   useEffect(() => {
     let live = true,
       timer;
@@ -391,6 +435,12 @@ function App() {
     <>
       <main>
         <aside className="sidebar" aria-label="Device and clockface controls">
+          <Button aria-haspopup="dialog" onClick={() => showSettings(true)}>Settings</Button>
+          {settingsOpen && <SettingsForm settings={data.settings} close={() => showSettings(false)}
+            onSave={settings => {
+              set(previous => ({ ...previous, settings }));
+              showSettings(false);
+            }} />}
           <section>
             {data.devices.length > 0 && <h2>Device</h2>}
             <div className="device-row">
@@ -464,7 +514,7 @@ function App() {
             key={JSON.stringify([device, index, s.face])}
             screen={s}
             act={act}
-            adding={adding}
+            adding={adding || settingsOpen}
           />
         </aside>
         <Monitor

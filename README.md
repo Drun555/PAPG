@@ -12,4 +12,4 @@ The React WebUI uses [Pixelact UI](https://www.pixelactui.com) Button, Input and
 
 ## Home Assistant
 
-Set `PAPG_HA_URL` and `PAPG_HA_TOKEN` in the server environment, then restart PAPG. Select the face and expand **Settings** to enter entity IDs declared by its author. See the [Lua data contract](../HOME_ASSISTANT.md) for the returned values and an example.
+Open **Settings** at the top of the sidebar to save the Home Assistant URL and long-lived access token. PAPG applies changes immediately and stores them in `home-assistant.json` beside `devices.json`. Select the face and expand **Settings** to enter entity IDs declared by its author. See the [Lua data contract](../HOME_ASSISTANT.md) for the returned values and an example.

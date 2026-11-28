@@ -3,3 +3,4 @@
 /devices.json*
 /state/
 /web/node_modules/
+/home-assistant.json

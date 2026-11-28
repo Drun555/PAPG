@@ -16,6 +16,7 @@ struct Device {
     platform: String,
 }
 struct App {
+    settings: data::Settings,
     devices: Vec<Device>,
     players: BTreeMap<String, Vec<Player>>,
 }
@@ -33,6 +34,10 @@ impl App {
     }
     fn route(&mut self, url: &str, body: Value) -> Result<Value> {
         match url {
+            "/api/settings" => {
+                self.settings.save(body)?;
+                Ok(self.settings.public())
+            }
             "/api/state" => {
                 let mut faces = vec![];
                 for e in fs::read_dir("clockfaces")? {
@@ -57,7 +62,7 @@ impl App {
                     })
                     .collect();
                 Ok(
-                    json!({"devices":self.devices,"platforms":platform::PLATFORMS,"clockfaces":faces,"displays":displays}),
+                    json!({"settings":self.settings.public(),"devices":self.devices,"platforms":platform::PLATFORMS,"clockfaces":faces,"displays":displays}),
                 )
             }
             "/api/thumbnail" => {
@@ -130,7 +135,8 @@ fn handle(mut req: Request, app: &mut App) -> Result<()> {
             "font/woff2",
             include_bytes!("../web/pixel.woff2").to_vec(),
         ),
-        ("GET", "/api/state") | ("POST", "/api/action" | "/api/device" | "/api/thumbnail") => {
+        ("GET", "/api/state")
+        | ("POST", "/api/settings" | "/api/action" | "/api/device" | "/api/thumbnail") => {
             let r = (|| -> Result<Value> {
                 let body = if req.method().as_str() == "POST" {
                     ensure!(
@@ -173,6 +179,7 @@ fn main() -> Result<()> {
         vec![]
     };
     let mut app = App {
+        settings: data::Settings::load()?,
         devices: devices.clone(),
         players: BTreeMap::new(),
     };
