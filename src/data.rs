@@ -7,12 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use url::Url;
 
 #[derive(Default)]
 struct Snapshot {
+    intervals: HashMap<u64, Duration>,
+    worker: Option<std::thread::Thread>,
     revision: u64,
     value: Option<Arc<Value>>,
 }
@@ -20,10 +22,48 @@ type Entry = Arc<Mutex<Snapshot>>;
 static ENTRIES: LazyLock<Mutex<HashMap<String, Weak<Mutex<Snapshot>>>>> =
     LazyLock::new(Default::default);
 
+struct Watch {
+    entry: Entry,
+    id: u64,
+    seen: u64,
+}
+
+impl Watch {
+    fn new(entry: Entry) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self {
+            entry,
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            seen: 0,
+        }
+    }
+
+    fn read(&mut self, interval: Duration) -> Option<Arc<Value>> {
+        let mut snapshot = self.entry.lock().unwrap();
+        if snapshot.intervals.insert(self.id, interval) != Some(interval) {
+            if let Some(worker) = &snapshot.worker {
+                worker.unpark();
+            }
+        }
+        self.seen = snapshot.revision;
+        snapshot.value.clone()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let mut snapshot = self.entry.lock().unwrap();
+        snapshot.intervals.remove(&self.id);
+        if let Some(worker) = &snapshot.worker {
+            worker.unpark();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Requests {
     generation: Option<u64>,
-    watched: HashMap<String, (Entry, u64)>,
+    watched: HashMap<String, Watch>,
     drawn: Option<std::collections::HashSet<String>>,
     pinned: std::collections::HashSet<String>,
 }
@@ -39,14 +79,14 @@ impl Requests {
             return true;
         }
         let mut changed = false;
-        for (entry, seen) in self.watched.values_mut() {
-            let revision = entry.lock().unwrap().revision;
-            changed |= *seen != revision;
-            *seen = revision;
+        for watch in self.watched.values_mut() {
+            let revision = watch.entry.lock().unwrap().revision;
+            changed |= watch.seen != revision;
+            watch.seen = revision;
         }
         changed
     }
-    pub fn get(&mut self, provider: &str, id: &str) -> Option<Arc<Value>> {
+    pub fn get(&mut self, provider: &str, id: &str, interval: Duration) -> Option<Arc<Value>> {
         if provider != "home_assistant" || !valid_id(id) {
             return None;
         }
@@ -70,21 +110,19 @@ impl Requests {
                     let weak = Arc::downgrade(&entry);
                     entries.insert(id.to_owned(), weak.clone());
                     let key = id.to_owned();
-                    std::thread::spawn(move || client.poll(&key, weak));
+                    let worker = std::thread::spawn(move || client.poll(&key, weak));
+                    entry.lock().unwrap().worker = Some(worker.thread().clone());
                     entry
                 }
             };
-            self.watched.insert(id.to_owned(), (entry, 0));
+            self.watched.insert(id.to_owned(), Watch::new(entry));
         }
         if let Some(drawn) = &mut self.drawn {
             drawn.insert(id.to_owned());
         } else {
             self.pinned.insert(id.to_owned());
         }
-        let (entry, seen) = self.watched.get_mut(id)?;
-        let snapshot = entry.lock().unwrap();
-        *seen = snapshot.revision;
-        snapshot.value.clone()
+        self.watched.get_mut(id)?.read(interval)
     }
     pub fn begin_draw(&mut self) {
         self.drawn = Some(Default::default());
@@ -198,7 +236,24 @@ fn publish(entry: &Entry, value: Option<Value>) {
 impl Client {
     fn poll(&self, id: &str, weak: Weak<Mutex<Snapshot>>) {
         let mut artwork = None::<((String, Value, Value), String)>;
+        let mut completed: Option<Instant> = None;
         while let Some(entry) = weak.upgrade() {
+            if let Some(last) = completed {
+                let interval = entry.lock().unwrap().intervals.values().copied().min();
+                let Some(interval) = interval else {
+                    // A new subscriber may already be acquiring this entry.
+                    // Release it before sleeping so the final watch can expire.
+                    drop(entry);
+                    std::thread::park_timeout(Duration::from_millis(10));
+                    continue;
+                };
+                let remaining = interval.saturating_sub(last.elapsed());
+                if !remaining.is_zero() {
+                    drop(entry);
+                    std::thread::park_timeout(remaining.min(Duration::from_secs(86400)));
+                    continue;
+                }
+            }
             match self.fetch(id) {
                 Ok((mut value, Some(path))) => {
                     let identity = (
@@ -221,8 +276,7 @@ impl Client {
                 }
                 Err(_) => publish(&entry, None),
             }
-            drop(entry);
-            std::thread::sleep(Duration::from_secs(5));
+            completed = Some(Instant::now());
         }
     }
     fn art(&self, path: &str) -> Result<String> {
@@ -318,22 +372,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_interval_follows_active_watches() {
+        let entry = Entry::default();
+        let mut music = Watch::new(entry.clone());
+        let mut clock = Watch::new(entry.clone());
+        let shortest = || entry.lock().unwrap().intervals.values().copied().min();
+        music.read(Duration::from_secs(30));
+        clock.read(Duration::from_secs(5));
+        assert_eq!(shortest(), Some(Duration::from_secs(5)));
+        clock.read(Duration::from_millis(250));
+        assert_eq!(shortest(), Some(Duration::from_millis(250)));
+        drop(clock);
+        assert_eq!(shortest(), Some(Duration::from_secs(30)));
+        drop(music);
+        assert_eq!(shortest(), None);
+    }
+
+    #[test]
     fn a_failed_refresh_invalidates_the_previous_snapshot() {
         let entry = Entry::default();
         let mut requests = Requests::default();
         requests
             .watched
-            .insert("todo.shopping".into(), (entry.clone(), 0));
+            .insert("todo.shopping".into(), Watch::new(entry.clone()));
         publish(&entry, Some(json!([])));
         assert!(requests.changed());
         assert_eq!(
-            requests.get("home_assistant", "todo.shopping").as_deref(),
+            requests
+                .get("home_assistant", "todo.shopping", Duration::from_secs(5))
+                .as_deref(),
             Some(&json!([]))
         );
         publish(&entry, Some(json!([])));
         assert!(!requests.changed());
         publish(&entry, None);
         assert!(requests.changed());
-        assert!(requests.get("home_assistant", "todo.shopping").is_none());
+        assert!(requests
+            .get("home_assistant", "todo.shopping", Duration::from_secs(5))
+            .is_none());
     }
 }

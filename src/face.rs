@@ -270,8 +270,11 @@ impl Face {
         let reader = data.clone();
         g.set(
             "get_data",
-            lua.create_function(move |lua, (provider, id): (String, String)| {
-                match reader.borrow_mut().get(&provider, &id) {
+            lua.create_function(move |lua, (provider, id, seconds): (String, String, f64)| {
+                let interval = Duration::try_from_secs_f64(seconds)
+                    .unwrap_or(Duration::MAX)
+                    .max(Duration::from_nanos(1));
+                match reader.borrow_mut().get(&provider, &id, interval) {
                     Some(value) => lua.to_value(&*value),
                     None => Ok(mlua::Value::Nil),
                 }
