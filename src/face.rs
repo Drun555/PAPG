@@ -99,20 +99,40 @@ fn paint(
         c,
         c.circle(x, y, r, color(v)?, true)
     );
-    draw!(
+    let mut inline = None::<(String, Image)>;
+    let surface = s.clone();
+    p.set(
         "image",
-        (id, x, y),
-        (String, i32, i32),
-        c,
-        c.image(
-            images
-                .borrow()
-                .get(id.trim_start_matches("./"))
-                .ok_or_else(|| mlua::Error::runtime("Unknown image"))?,
-            x,
-            y
-        )
-    );
+        lua.create_function_mut(move |_, (resource, x, y): (mlua::Value, i32, i32)| {
+            match resource {
+                mlua::Value::Table(t) => {
+                    use base64::Engine;
+                    let encoded: String = t.get("base64")?;
+                    if inline.as_ref().is_none_or(|(key, _)| key != &encoded) {
+                        if encoded.len() > 8 * 1024 * 1024 {
+                            return Err(mlua::Error::runtime("Image too large"));
+                        }
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(&encoded)
+                            .map_err(mlua::Error::external)?;
+                        inline = Some((encoded, decode(&bytes).map_err(mlua::Error::external)?));
+                    }
+                    surface
+                        .borrow_mut()
+                        .image(&inline.as_ref().unwrap().1, x, y);
+                }
+                mlua::Value::String(id) => {
+                    let images = images.borrow();
+                    let im = images
+                        .get(id.to_str()?.trim_start_matches("./"))
+                        .ok_or_else(|| mlua::Error::runtime("Unknown image"))?;
+                    surface.borrow_mut().image(im, x, y);
+                }
+                _ => return Err(mlua::Error::runtime("Expected image resource")),
+            }
+            Ok(())
+        })?,
+    )?;
     draw!(
         "text",
         (text, x, y, opts),
@@ -184,6 +204,7 @@ impl Settings {
     }
 }
 pub struct Face {
+    pub data: Rc<RefCell<crate::data::Requests>>,
     settings: Settings,
     lua: Lua,
     surface: Surface,
@@ -243,6 +264,17 @@ impl Face {
             lua.create_function(move |_, ()| {
                 deadline.set(Instant::now());
                 Ok(())
+            })?,
+        )?;
+        let data = Rc::new(RefCell::new(crate::data::Requests::default()));
+        let reader = data.clone();
+        g.set(
+            "get_data",
+            lua.create_function(move |lua, (provider, id): (String, String)| {
+                match reader.borrow_mut().get(&provider, &id) {
+                    Some(value) => lua.to_value(&*value),
+                    None => Ok(mlua::Value::Nil),
+                }
             })?,
         )?;
         g.set("source", source)?;
@@ -332,6 +364,7 @@ impl Face {
         }
         let fps = spec.get::<Option<f64>>("fps")?.unwrap_or(1.);
         let mut face = Self {
+            data,
             settings,
             lua,
             surface,
@@ -404,7 +437,10 @@ impl Face {
     }
     pub fn draw_at(&mut self, lead: Duration) -> Result<Vec<u8>> {
         self.surface.borrow_mut().clear(0);
-        self.call_at("draw", "", lead)?;
+        self.data.borrow_mut().begin_draw();
+        let result = self.call_at("draw", "", lead);
+        self.data.borrow_mut().end_draw();
+        result?;
         self.frame += 1;
         let c = self.surface.borrow();
         let (w, h) = self.output;

@@ -163,56 +163,60 @@ function FaceControls({ screen, act, adding }) {
       document.removeEventListener("visibilitychange", clear);
     };
   }, []);
+  const render = (c) => {
+    const submit = (value) => act("input", { id: c.id, value });
+    if (c.type === "button")
+      return (
+        <Button
+          key={c.id}
+          aria-keyshortcuts={c.key}
+          data-held={[...held.values()].includes(c.id)}
+          onClick={() => submit()}
+        >
+          {c.label}
+          {c.key && <kbd>{c.key}</kbd>}
+        </Button>
+      );
+    if (c.type === "select")
+      return (
+        <div className="field" key={c.id}>
+          {c.label}
+          <Picker
+            label={c.label}
+            value={screen.inputs[c.id]}
+            options={c.options}
+            onChange={submit}
+          />
+        </div>
+      );
+    return (
+      <label className="field" key={c.id}>
+        {c.label}
+        <Input
+          type={c.type}
+          defaultValue={c.type === "text" ? screen.inputs[c.id] : undefined}
+          onBlur={(e) => {
+            if (c.type === "text" && e.target.value !== screen.inputs[c.id])
+              submit(e.target.value);
+          }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              const reader = new FileReader();
+              reader.onload = () => submit(reader.result.split(",")[1]);
+              reader.readAsDataURL(file);
+            }
+          }}
+        />
+      </label>
+    );
+  };
   return (
     <div className="controls pixel-font">
-      {screen.controls.map((c) => {
-        const submit = (value) => act("input", { id: c.id, value });
-        if (c.type === "button")
-          return (
-            <Button
-              key={c.id}
-              aria-keyshortcuts={c.key}
-              data-held={[...held.values()].includes(c.id)}
-              onClick={() => submit()}
-            >
-              {c.label}
-              {c.key && <kbd>{c.key}</kbd>}
-            </Button>
-          );
-        if (c.type === "select")
-          return (
-            <div className="field" key={c.id}>
-              {c.label}
-              <Picker
-                label={c.label}
-                value={screen.inputs[c.id]}
-                options={c.options}
-                onChange={submit}
-              />
-            </div>
-          );
-        return (
-          <label className="field" key={c.id}>
-            {c.label}
-            <Input
-              type={c.type}
-              defaultValue={c.type === "text" ? screen.inputs[c.id] : undefined}
-              onBlur={(e) => {
-                if (c.type === "text" && e.target.value !== screen.inputs[c.id])
-                  submit(e.target.value);
-              }}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  const reader = new FileReader();
-                  reader.onload = () => submit(reader.result.split(",")[1]);
-                  reader.readAsDataURL(file);
-                }
-              }}
-            />
-          </label>
-        );
-      })}
+      {screen.controls.filter(c => !c.isSetting).map(render)}
+      {screen.controls.some(c => c.isSetting) && <details><summary>Settings</summary>
+        {screen.controls.filter(c => c.isSetting).map(render)}
+      </details>}
     </div>
   );
 }

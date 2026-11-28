@@ -14,4 +14,5 @@ zip = {version="4",default-features=false,features=["deflate"]}
 image = {version="0.25",default-features=false,features=["png","jpeg","gif","webp","bmp"]}
 base64 = "0.22"
 chrono = "0.4"
-ureq = {version="3",default-features=false,features=["json"]}
+ureq = {version="3",features=["json"]}
+url = "2"

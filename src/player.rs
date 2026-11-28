@@ -140,6 +140,10 @@ impl Player {
                     continue;
                 }
                 let Some(f) = &mut face else { continue };
+                if f.data.borrow_mut().changed() {
+                    forced = true;
+                    pending = None;
+                }
                 let now = Instant::now();
                 let next = if forced {
                     Some(now)

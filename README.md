@@ -9,3 +9,7 @@ Devices are saved in `devices.json`. Each display has an independent player. Clo
 Platform implementations live in `platforms/`. Implement the trait and register the platform in `src/platform.rs`. Display dimensions are reported by the driver. The Pixoo 64 driver sends raw RGB frames to the local HTTP API and checks its application-level acknowledgement. Each player can render one frame ahead. Input invalidates that buffered frame. Failed transfers retry the in-flight frame after reconnecting.
 
 The React WebUI uses [Pixelact UI](https://www.pixelactui.com) Button, Input and Select components, with Press Start 2P. Component sources and their license are in `web/vendor/pixelact/`. To rebuild the bundled frontend after editing it, run `npm ci && npm run build` in `web/`, then rebuild the Rust binary.
+
+## Home Assistant
+
+Set `PAPG_HA_URL` and `PAPG_HA_TOKEN` in the server environment, then restart PAPG. Select the face and expand **Settings** to enter entity IDs declared by its author. See the [Lua data contract](../HOME_ASSISTANT.md) for the returned values and an example.
