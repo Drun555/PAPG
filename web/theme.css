@@ -2,8 +2,10 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./vendor/pixelact/components/ui/pixelact-ui/styles/styles.css";
 @import "./vendor/pixelact/components/ui/pixelact-ui/button/button.css";
+@import "codemirror/lib/codemirror.css";
 @source "./vendor/pixelact/components";
 @source "./app.jsx";
+@source "./clockfaces.jsx";
 @theme {
   --color-background: #2e2e2e;
   --color-foreground: #efefef;
@@ -38,7 +40,7 @@ body {
 }
 main {
   width: 100%;
-  min-height: 100dvh;
+  flex: 1;
 }
 header,
 .row,
@@ -83,14 +85,22 @@ h2 {
   background: #262425;
   padding: 24px clamp(16px, 2vw, 28px);
   display: grid;
-  grid-template-rows: auto 1fr;
+  align-content: center;
   min-width: 0;
   gap: 20px;
 }
 figure {
-  justify-self: center;
-  width: min(660px, calc(100% - 48px), 86dvh);
-  margin: 24px 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  container-type: inline-size;
+  padding: clamp(24px, 4vw, 60px);
+  min-width: 0;
+  margin: 0;
 }
 .monitor {
   border: 2px solid #6e6760;
@@ -150,6 +160,7 @@ button[data-held="true"] kbd {
   font-size: 11px;
 }
 .faces {
+  grid-auto-rows: 1fr;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -163,9 +174,40 @@ button[data-held="true"] kbd {
 }
 .faces img {
   width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
   image-rendering: pixelated;
+}
+.face-tile {
+  position: relative;
+  min-width: 0;
+}
+.face-thumbnail {
+  width: 100%;
+  flex: none;
+  display: block;
+  aspect-ratio: 1;
   margin-bottom: 7px;
+  background: #101010;
+}
+.update-badge,
+.installed-badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  padding: 4px 5px;
+  color: #251708;
+  background: #f3b55d;
+  font: 8px/1.4 "Press Start 2P", monospace;
+}
+.installed-badge {
+  background: #85d199;
+  color: #122719;
+}
+.face-tile > .update-badge:enabled {
+  cursor: pointer;
 }
 .faces [aria-pressed="true"] {
   outline: 2px solid #f3b55d;
@@ -206,21 +248,14 @@ output {
     grid-template-rows: auto 1fr;
   }
   .faces {
+  grid-auto-rows: 1fr;
     grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
   }
 }
-.device-row,
 .display-controls {
   display: flex;
   align-items: center;
   gap: 9px;
-}
-.device-row > div {
-  flex: 1;
-  min-width: 0;
-}
-.device-row button[aria-label="Add device"] {
-  flex-shrink: 0;
 }
 .device-form {
   display: grid;
@@ -336,6 +371,11 @@ output {
   gap: 8px;
 }
 .faces button.pixel__button {
+  height: calc(100% - 8px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  white-space: normal;
   box-sizing: border-box;
   margin: 4px;
   width: calc(100% - 8px);
@@ -354,10 +394,6 @@ output {
   outline: 2px solid #fff2d4;
   outline-offset: 2px;
 }
-.device-row > button:only-child {
-  width: 100%;
-  margin-inline: 0;
-}
 .device-form .form-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -375,26 +411,30 @@ output {
   font-family: "Press Start 2P", monospace;
 }
 .screen-stage {
+  width: min(660px, 100%, 86dvh);
   position: relative;
+}
+.ambient-halo {
+  position: absolute;
+  --reach-x: clamp(28px, calc(28cqw - 100px), 440px);
+  --reach-y: clamp(24px, 12dvh, 150px);
+  inset: calc(-1 * var(--reach-y)) calc(-1 * var(--reach-x));
+  pointer-events: none;
+  overflow: hidden;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse closest-side, black 42%, rgb(0 0 0 / 75%) 66%, transparent 100%);
 }
 .ambient {
   position: absolute;
   inset: 0;
+  width: 100%;
   height: 100%;
-  pointer-events: none;
   image-rendering: auto;
-  transform: scale(1.08);
-  filter: blur(18px) brightness(2.4) saturate(1.4);
-  mix-blend-mode: screen;
-}
-@media (max-width: 520px) {
-  .screen-stage .ambient {
-    transform: scale(1.03);
-    filter: blur(12px) brightness(2.4) saturate(1.4);
-  }
+  opacity: 0.46;
+  filter: blur(clamp(40px, 5cqw, 100px)) saturate(1.08);
 }
 
-.sidebar :is(.pixel__input, [data-slot="select-trigger"]):not(dialog *),
+:is(.sidebar, .header-controls) :is(.pixel__input, [data-slot="select-trigger"]),
 .sidebar-options {
   color-scheme: light;
   --color-background: #e0d8ca;
@@ -405,12 +445,12 @@ output {
   background-color: var(--color-background);
   color: var(--color-foreground);
 }
-.sidebar .pixel__input:not(dialog *)::placeholder {
+.sidebar .pixel__input::placeholder {
   color: var(--color-muted-foreground);
   opacity: 1;
 }
-.sidebar
-  :is(.pixel__input, [data-slot="select-trigger"]):not(dialog *):focus-visible {
+:is(.sidebar, .header-controls)
+  :is(.pixel__input, [data-slot="select-trigger"]):focus-visible {
   outline: 2px solid #f3b55d;
   outline-offset: 2px;
 }
@@ -432,22 +472,246 @@ output {
   box-shadow: inset -2px -2px #312a24;
 }
 
-.sidebar-controls {
-  display: grid;
-  align-content: center;
-  gap: 20px;
+.app-header {
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 0 clamp(16px, 3vw, 36px);
+  background: #262425;
+}
+.header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 14px;
+  margin-inline-start: auto;
+  padding-block: 8px;
   min-width: 0;
 }
-.sidebar .settings-button {
-  width: 100%;
-  margin-inline: 0;
+.header-controls > .box-shadow-margin {
+  max-width: min(100%, 13rem);
+  margin: 0;
+}
+.header-controls [data-slot="select-value"] {
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-controls .settings-button {
   background-color: #383536;
   color: #f1ede6;
   --default-inner-border-color: #5a5553;
 }
-.sidebar .settings-button:hover {
+.header-controls .settings-button:hover {
   background-color: #484445;
 }
-.sidebar .settings-button:active {
+.header-controls .settings-button:active {
   background-color: #302e2f;
+}
+
+.app-tabs {
+  display: flex;
+  gap: 12px;
+}
+.app-tabs a {
+  padding: 19px 10px 16px;
+  border-bottom: 3px solid transparent;
+  color: #d8cec2;
+  font: 10px/1.5 "Press Start 2P", monospace;
+  text-decoration: none;
+}
+.app-tabs a:hover,
+.app-tabs a[aria-current] {
+  color: #f2be77;
+}
+.app-tabs a[aria-current] {
+  border-bottom-color: #f2be77;
+}
+.app-tabs a:focus-visible,
+.community-card:focus-visible {
+  outline: 2px solid #f2be77;
+  outline-offset: -2px;
+}
+.community {
+  display: block;
+  padding: clamp(16px, 3vw, 36px);
+}
+.community-grid {
+  grid-auto-rows: 1fr;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 18px;
+}
+.community-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  background: #262425;
+  border: 2px solid #514944;
+  box-shadow: 3px 3px #100f10;
+  cursor: pointer;
+}
+.community-card:hover {
+  border-color: #c49153;
+}
+.community-thumbnail {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 156px;
+  padding: 12px;
+  background: #101010;
+}
+.community-thumbnail img {
+  width: 100%;
+  height: 132px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.community-card-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px;
+  overflow-wrap: anywhere;
+}
+.face-credits {
+  display: grid;
+  gap: 6px;
+  color: #c1b9ae;
+  overflow-wrap: anywhere;
+}
+.face-credits:empty { display: none; }
+.community-card-copy .face-credits { margin-top: auto; }
+.face-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.face-tags > span {
+  background: #383334;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.community-card-copy strong {
+  font: 10px/1.7 "Press Start 2P", monospace;
+  color: #f2be77;
+}
+.community-card-copy small {
+  color: #c1b9ae;
+}
+.archive-dialog {
+  width: min(920px, calc(100% - 32px));
+}
+.archive-header {
+  padding: 13px 17px;
+}
+.archive-header h2,
+.archive-files h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.archive-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 25%);
+  min-height: 0;
+}
+.archive-editor {
+  min-width: 0;
+}
+.archive-filename {
+  padding: 9px 14px;
+  background: #242122;
+  color: #f1c387;
+  font: 13px monospace;
+}
+.archive-editor-host .CodeMirror {
+  height: clamp(200px, 58dvh, 620px);
+  font: 13px/1.55 monospace;
+  background: #171617;
+  color: #eee8e1;
+}
+.archive-editor-host .CodeMirror-gutters {
+  background: #211f20;
+  border-color: #393536;
+}
+.archive-editor-host .CodeMirror-linenumber { color: #a59a90; }
+.archive-editor-host .CodeMirror-cursor { border-color: #f1ede6; }
+.archive-editor-host .CodeMirror-selected,
+.archive-editor-host .CodeMirror-focused .CodeMirror-selected {
+  background: #655039;
+}
+.archive-editor-host .cm-keyword { color: #edb6e3; }
+.archive-editor-host .cm-number { color: #f3bb79; }
+.archive-editor-host .cm-string { color: #b8d993; }
+.archive-editor-host .cm-comment { color: #a7a0a5; }
+.archive-editor-host .cm-builtin { color: #a7cde7; }
+.archive-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  border-left: 1px solid #494445;
+  padding: 15px;
+}
+.archive-files ul {
+  margin: 0;
+  padding: 0;
+  max-height: 36dvh;
+  overflow: auto;
+  list-style: none;
+  font: 13px/1.6 monospace;
+  overflow-wrap: anywhere;
+}
+.archive-files .archive-install {
+  --success: #78c887;
+  --success-foreground: #142719;
+  width: 100%;
+  margin-inline: 0;
+  margin-top: auto;
+  background-color: var(--success);
+  color: var(--success-foreground);
+}
+.archive-install:hover:enabled {
+  background-color: #8bd69a;
+}
+.archive-install:active:enabled {
+  background-color: #62ae72;
+}
+.archive-files .archive-install:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.archive-files p {
+  margin: 0;
+}
+.archive-status {
+  padding: 0 17px;
+}
+@media (max-width: 600px) {
+  .archive-content {
+    grid-template-columns: 1fr;
+  }
+  .archive-editor-host .CodeMirror {
+    height: 43dvh;
+  }
+  .archive-files {
+    border-left: 0;
+    border-top: 1px solid #494445;
+  }
+  .archive-files ul {
+    max-height: 14dvh;
+  }
+}
+
+.archive-files .archive-delete {
+  width: 100%;
+  margin-inline: 0;
 }

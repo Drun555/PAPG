@@ -37,7 +37,7 @@ impl Player {
         thread::spawn(move || {
             let mut face = None::<Face>;
             let mut pending = None;
-            let mut sending = None::<mpsc::Receiver<(Vec<u8>, Result<()>)>>;
+            let mut sending = None::<(mpsc::Receiver<(Vec<u8>, Result<()>)>, bool)>;
             let mut retry = None;
             let mut on = true;
             let mut level = 65;
@@ -65,7 +65,28 @@ impl Player {
                                 forced = f.fps > 0.;
                                 face = Some(f);
                                 pending = None;
+                                retry = None;
+                                if let Some((_, current)) = &mut sending {
+                                    *current = false;
+                                }
                                 due = Instant::now();
+                            }
+                            Some("clear_face") => {
+                                face = None;
+                                forced = false;
+                                retry = None;
+                                if let Some((_, current)) = &mut sending {
+                                    *current = false;
+                                }
+                                pending = platform
+                                    .as_ref()
+                                    .map(|_| vec![0; size.0 as usize * size.1 as usize * 3]);
+                                present_at = Instant::now();
+                                let mut s = state.lock().unwrap();
+                                s["face"] = json!("");
+                                s["controls"] = json!([]);
+                                s["inputs"] = json!({});
+                                s["frame"] = json!("");
                             }
                             Some("input") => {
                                 let f = face
@@ -85,7 +106,9 @@ impl Player {
                                     p.power(index, next)?;
                                 }
                                 on = next;
-                                pending = None;
+                                if face.is_some() {
+                                    pending = None;
+                                }
                                 state.lock().unwrap()["on"] = json!(on);
                             }
                             Some("brightness") => {
@@ -103,14 +126,16 @@ impl Player {
                     })();
                     let _ = reply.send(result);
                 }
-                if let Some(ack) = &sending {
+                if let Some((ack, current)) = &sending {
                     match ack.try_recv() {
                         Ok((_, Ok(()))) => {
                             sending = None;
                             state.lock().unwrap()["status"] = json!("Connected");
                         }
                         Ok((frame, Err(e))) => {
-                            retry = Some(frame);
+                            if *current {
+                                retry = Some(frame);
+                            }
                             ready = false;
                             heartbeat = Instant::now() + Duration::from_secs(2);
                             state.lock().unwrap()["status"] = json!(e.to_string());
@@ -139,45 +164,46 @@ impl Player {
                 if !on || !ready {
                     continue;
                 }
-                let Some(f) = &mut face else { continue };
-                if f.data.borrow_mut().changed() {
-                    forced = true;
-                    pending = None;
-                }
                 let now = Instant::now();
-                let next = if forced {
-                    Some(now)
-                } else {
-                    [f.request.get(), (f.fps > 0.).then_some(due)]
-                        .into_iter()
-                        .flatten()
-                        .min()
-                };
-                if let Some(target) = next.filter(|t| {
-                    pending.is_none()
-                        && (*t <= now + Duration::from_millis(16) || sending.is_some())
-                }) {
-                    forced = false;
-                    present_at = target.max(now);
-                    if f.request.get().is_some_and(|t| t <= present_at) {
-                        f.request.set(None);
+                if let Some(f) = &mut face {
+                    if f.data.borrow_mut().changed() {
+                        forced = true;
+                        pending = None;
                     }
-                    match f.draw_at(present_at - now) {
-                        Ok(frame) => pending = Some(frame),
-                        Err(e) => {
-                            state.lock().unwrap()["status"] = json!(e.to_string());
-                            face = None;
-                            continue;
+                    let next = if forced {
+                        Some(now)
+                    } else {
+                        [f.request.get(), (f.fps > 0.).then_some(due)]
+                            .into_iter()
+                            .flatten()
+                            .min()
+                    };
+                    if let Some(target) = next.filter(|t| {
+                        pending.is_none()
+                            && (*t <= now + Duration::from_millis(16) || sending.is_some())
+                    }) {
+                        forced = false;
+                        present_at = target.max(now);
+                        if f.request.get().is_some_and(|t| t <= present_at) {
+                            f.request.set(None);
                         }
+                        match f.draw_at(present_at - now) {
+                            Ok(frame) => pending = Some(frame),
+                            Err(e) => {
+                                state.lock().unwrap()["status"] = json!(e.to_string());
+                                face = None;
+                                continue;
+                            }
+                        }
+                        due = present_at + Duration::from_secs_f64(1. / f.fps.clamp(0.001, 120.));
                     }
-                    due = present_at + Duration::from_secs_f64(1. / f.fps.clamp(0.001, 120.));
                 }
                 if sending.is_none() && (retry.is_some() || now >= present_at) {
                     if let Some(frame) = retry.take().or_else(|| pending.take()) {
                         state.lock().unwrap()["frame"] = json!(STANDARD.encode(&frame));
                         if let Some(p) = platform.clone() {
                             let (tx, rx) = mpsc::channel();
-                            sending = Some(rx);
+                            sending = Some((rx, true));
                             thread::spawn(move || {
                                 let result = p.frame(index, &frame);
                                 let _ = tx.send((frame, result));

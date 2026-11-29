@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import Marketplace, { ArchiveDialog, hasUpdate, useMarketplace } from "./clockfaces.jsx";
 import { Button } from "@/components/ui/pixelact-ui/button";
 import { Input } from "@/components/ui/pixelact-ui/input";
 import {
@@ -71,14 +72,9 @@ function Monitor({ screen, error }) {
         </p>
       )}
       <div className="screen-stage">
-        <canvas
-          aria-hidden="true"
-          className="ambient"
-          ref={ambient}
-          width={w}
-          height={h}
-          style={{ opacity: screen.on ? screen.brightness / 100 : 0 }}
-        />
+        <div className="ambient-halo" aria-hidden="true">
+          <canvas className="ambient" ref={ambient} width={w} height={h} />
+        </div>
         <div
           className="monitor"
           style={{ "--x": 100 / w + "%", "--y": 100 / h + "%" }}
@@ -94,27 +90,34 @@ function Monitor({ screen, error }) {
     </figure>
   );
 }
-function Tile({ name, active, onClick }) {
+function Tile({ name, version, active, onClick, onUpdate }) {
   const [png, set] = useState(null);
+  const title = name.slice(0, -4);
   useEffect(() => {
     let live = true;
     api("thumbnail", { name })
       .then((v) => {
-        if (live) {
-          set(v);
-          setConnectionError("");
-        }
+        if (live) set(v);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [name]);
+  }, [name, version]);
   return (
-    <Button aria-pressed={active} onClick={onClick}>
-      {png && <img alt="" src={"data:image/png;base64," + png} />}{" "}
-      {name.slice(0, -4)}
-    </Button>
+    <div className="face-tile">
+      <Button aria-pressed={active} onClick={onClick}>
+        <span className="face-thumbnail">
+          {png && <img alt="" src={"data:image/png;base64," + png} />}
+        </span>
+        {title}
+      </Button>
+      {onUpdate && (
+        <button type="button" className="update-badge" aria-label={`Update ${title}`} onClick={onUpdate}>
+          Update
+        </button>
+      )}
+    </div>
   );
 }
 function FaceControls({ screen, act, adding }) {
@@ -417,7 +420,15 @@ function App() {
     [chosen, choose] = useState(localStorage.device || "Preview"),
     [display, select] = useState(0),
     [adding, open] = useState(false),
-    [settingsOpen, showSettings] = useState(false);
+    [settingsOpen, showSettings] = useState(false),
+    [marketplaceOpen, showMarketplace] = useState(location.hash === "#marketplace"),
+    [selectedFace, selectFace] = useState(null);
+  const marketplace = useMarketplace(marketplaceOpen);
+  useEffect(() => {
+    const navigate = () => showMarketplace(location.hash === "#marketplace");
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
   useEffect(() => {
     let live = true,
       timer;
@@ -450,6 +461,8 @@ function App() {
     screens = data.displays[device],
     index = screens[display] ? display : 0,
     s = screens[index];
+  const versions = data.clockfaceVersions ?? {};
+  const available = new Map(marketplace.faces?.map((face) => [face.name, face]));
   function pick(ip) {
     fail("");
     choose(ip);
@@ -465,114 +478,144 @@ function App() {
       fail(e.message);
     }
   }
+  async function refreshClockfaces() {
+    try {
+      set(await api("state"));
+    } catch (e) {
+      setConnectionError(e.message);
+    }
+  }
+  async function removeClockface(name) {
+    const result = await api("clockfaces/delete", { name, version: versions[name] });
+    await refreshClockfaces();
+    return result.errors ?? [];
+  }
+  const displays = (
+    <main>
+      <aside className="sidebar" aria-label="Display and clockface controls">
+        <section>
+          <h2>Clockfaces</h2>
+          <div className="faces">
+            {data.clockfaces.map((name) => {
+              const face = available.get(name);
+              const version = versions[name];
+              return (
+                <Tile
+                  key={name}
+                  name={name}
+                  version={version}
+                  active={s.face === name}
+                  onClick={() => act("face", { face: name })}
+                  onUpdate={hasUpdate(version, face?.version) ? () => selectFace(face) : undefined}
+                />
+              );
+            })}
+          </div>
+          {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
+        </section>
+
+        <DisplayControls
+          key={device + ":" + index}
+          on={s.on}
+          value={s.brightness}
+          commit={(value) => act("brightness", { value })}
+          toggle={() => act("power", { value: !s.on })}
+        />
+        <FaceControls
+          key={JSON.stringify([device, index, s.face, versions[s.face]])}
+          screen={s}
+          act={act}
+          adding={adding || settingsOpen || Boolean(selectedFace)}
+        />
+      </aside>
+      <Monitor
+        screen={s}
+        error={
+          connectionError ||
+          error ||
+          (!["Ready", "Connected"].includes(s.status) && s.status)
+        }
+      />
+    </main>
+  );
   return (
     <>
-      <main>
-        <aside className="sidebar" aria-label="Device and clockface controls">
+      <header className="app-header">
+        <nav className="app-tabs" aria-label="PAPG">
+          <a href="#clockfaces" aria-current={!marketplaceOpen ? "page" : undefined}>
+            Clockfaces
+          </a>
+          <a href="#marketplace" aria-current={marketplaceOpen ? "page" : undefined}>
+            Marketplace
+          </a>
+        </nav>
+        <div className="header-controls" role="group" aria-label="Device controls">
+          {data.devices.length > 0 && (
+            <Picker
+              label="Device"
+              names={new Map(data.devices.map((d) => [d.ip, d.friendly_name]))}
+              options={Object.keys(data.displays)}
+              value={device}
+              onChange={pick}
+            />
+          )}
+          {screens.length > 1 && (
+            <Picker
+              label="Display"
+              value={"Display " + (index + 1)}
+              options={screens.map((_, i) => "Display " + (i + 1))}
+              onChange={(v) => select(Number(v.slice(8)) - 1)}
+            />
+          )}
           <Button
+            size="sm"
+            aria-haspopup="dialog"
+            onClick={() => {
+              open(true);
+              fail("");
+            }}
+          >
+            Add device
+          </Button>
+          <Button
+            size="sm"
             className="settings-button"
             aria-haspopup="dialog"
             onClick={() => showSettings(true)}
           >
             Settings
           </Button>
-          {settingsOpen && (
-            <SettingsForm
-              settings={data.settings}
-              close={() => showSettings(false)}
-              onSave={(settings) => {
-                set((previous) => ({ ...previous, settings }));
-                showSettings(false);
-              }}
-            />
-          )}
-          <div className="sidebar-controls">
-            <section>
-              {data.devices.length > 0 && <h2>Device</h2>}
-              <div className="device-row">
-                {data.devices.length > 0 && (
-                  <Picker
-                    label="Device"
-                    names={
-                      new Map(data.devices.map((d) => [d.ip, d.friendly_name]))
-                    }
-                    options={Object.keys(data.displays)}
-                    value={device}
-                    onChange={pick}
-                  />
-                )}
-                <Button
-                  aria-label="Add device"
-                  title="Add device"
-                  aria-expanded={adding}
-                  onClick={() => {
-                    open(!adding);
-                    fail("");
-                  }}
-                >
-                  {data.devices.length > 0 ? "+" : "Add device"}
-                </Button>
-              </div>
-              {screens.length > 1 && (
-                <Picker
-                  label="Display"
-                  value={"Display " + (index + 1)}
-                  options={screens.map((_, i) => "Display " + (i + 1))}
-                  onChange={(v) => {
-                    select(Number(v.slice(8)) - 1);
-                  }}
-                />
-              )}
-              {adding && (
-                <DeviceForm
-                  platforms={data.platforms}
-                  cancel={() => open(false)}
-                  done={(ip) => {
-                    pick(ip);
-                    open(false);
-                  }}
-                />
-              )}
-            </section>
-            <section>
-              <h2>Clockfaces</h2>
-              <div className="faces">
-                {data.clockfaces.map((name) => (
-                  <Tile
-                    key={name}
-                    name={name}
-                    active={s.face === name}
-                    onClick={() => act("face", { face: name })}
-                  />
-                ))}
-              </div>
-              {!data.clockfaces.length && "Add ZIP files to ./clockfaces/."}
-            </section>
-
-            <DisplayControls
-              key={device + ":" + index}
-              on={s.on}
-              value={s.brightness}
-              commit={(value) => act("brightness", { value })}
-              toggle={() => act("power", { value: !s.on })}
-            />
-            <FaceControls
-              key={JSON.stringify([device, index, s.face])}
-              screen={s}
-              act={act}
-              adding={adding || settingsOpen}
-            />
-          </div>
-        </aside>
-        <Monitor
-          screen={s}
-          error={
-            connectionError ||
-            error ||
-            (!["Ready", "Connected"].includes(s.status) && s.status)
-          }
+        </div>
+      </header>
+      {adding && (
+        <DeviceForm
+          platforms={data.platforms}
+          cancel={() => open(false)}
+          done={(ip) => {
+            pick(ip);
+            open(false);
+          }}
         />
-      </main>
+      )}
+      {settingsOpen && (
+        <SettingsForm
+          settings={data.settings}
+          close={() => showSettings(false)}
+          onSave={(settings) => {
+            set((previous) => ({ ...previous, settings }));
+            showSettings(false);
+          }}
+        />
+      )}
+      {marketplaceOpen ? <Marketplace {...marketplace} versions={versions} onSelect={selectFace} /> : displays}
+      {selectedFace && <ArchiveDialog
+        face={selectedFace}
+        isInstalled={data.clockfaces.includes(selectedFace.name)}
+        version={versions[selectedFace.name]}
+        close={() => selectFace(null)}
+        onDelete={removeClockface}
+        onChange={refreshClockfaces}
+      />}
     </>
   );
 }

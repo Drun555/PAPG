@@ -13,6 +13,32 @@ use std::{
 };
 
 type Surface = Rc<RefCell<Canvas>>;
+
+fn clockface_lua(source: String) -> Result<(Lua, Rc<Cell<Instant>>)> {
+    let lua = Lua::new();
+    lua.set_memory_limit(32 << 20)?;
+    let deadline = Rc::new(Cell::new(Instant::now()));
+    let timer = deadline.clone();
+    lua.set_hook(
+        mlua::HookTriggers::new().every_nth_instruction(10000),
+        move |_, _| {
+            if timer.get().elapsed() > Duration::from_secs(1) {
+                Err(mlua::Error::runtime("Clockface execution timed out"))
+            } else {
+                Ok(mlua::VmState::Continue)
+            }
+        },
+    )?;
+    lua.globals().set("source", source)?;
+    Ok((lua, deadline))
+}
+
+pub fn source_version(source: String) -> Result<Option<String>> {
+    let (lua, _) = clockface_lua(source)?;
+    let spec: Table = lua.load(LUA_RUNTIME).eval()?;
+    Ok(spec.get("version")?)
+}
+
 fn color(s: String) -> mlua::Result<u32> {
     s.strip_prefix('#')
         .filter(|s| s.len() == 6)
@@ -103,35 +129,60 @@ fn paint(
     let surface = s.clone();
     p.set(
         "image",
-        lua.create_function_mut(move |_, (resource, x, y): (mlua::Value, i32, i32)| {
-            match resource {
-                mlua::Value::Table(t) => {
-                    use base64::Engine;
-                    let encoded: String = t.get("base64")?;
-                    if inline.as_ref().is_none_or(|(key, _)| key != &encoded) {
-                        if encoded.len() > 8 * 1024 * 1024 {
-                            return Err(mlua::Error::runtime("Image too large"));
-                        }
-                        let bytes = base64::engine::general_purpose::STANDARD
-                            .decode(&encoded)
-                            .map_err(mlua::Error::external)?;
-                        inline = Some((encoded, decode(&bytes).map_err(mlua::Error::external)?));
+        lua.create_function_mut(
+            move |_,
+                  (resource, x, y, width, height): (
+                mlua::Value,
+                i32,
+                i32,
+                Option<i32>,
+                Option<i32>,
+            )| {
+                let size = match (width, height) {
+                    (None, None) => None,
+                    (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
+                    _ => {
+                        return Err(mlua::Error::runtime(
+                            "Image size requires positive width and height",
+                        ))
                     }
-                    surface
-                        .borrow_mut()
-                        .image(&inline.as_ref().unwrap().1, x, y);
+                };
+                let draw = |image: &Image| {
+                    let mut canvas = surface.borrow_mut();
+                    if let Some((w, h)) = size {
+                        canvas.image_cover(image, x, y, w, h);
+                    } else {
+                        canvas.image(image, x, y);
+                    }
+                };
+                match resource {
+                    mlua::Value::Table(t) => {
+                        use base64::Engine;
+                        let encoded: String = t.get("base64")?;
+                        if inline.as_ref().is_none_or(|(key, _)| key != &encoded) {
+                            if encoded.len() > 8 * 1024 * 1024 {
+                                return Err(mlua::Error::runtime("Image too large"));
+                            }
+                            let bytes = base64::engine::general_purpose::STANDARD
+                                .decode(&encoded)
+                                .map_err(mlua::Error::external)?;
+                            inline =
+                                Some((encoded, decode(&bytes).map_err(mlua::Error::external)?));
+                        }
+                        draw(&inline.as_ref().unwrap().1);
+                    }
+                    mlua::Value::String(id) => {
+                        let images = images.borrow();
+                        let im = images
+                            .get(id.to_str()?.trim_start_matches("./"))
+                            .ok_or_else(|| mlua::Error::runtime("Unknown image"))?;
+                        draw(im);
+                    }
+                    _ => return Err(mlua::Error::runtime("Expected image resource")),
                 }
-                mlua::Value::String(id) => {
-                    let images = images.borrow();
-                    let im = images
-                        .get(id.to_str()?.trim_start_matches("./"))
-                        .ok_or_else(|| mlua::Error::runtime("Unknown image"))?;
-                    surface.borrow_mut().image(im, x, y);
-                }
-                _ => return Err(mlua::Error::runtime("Expected image resource")),
-            }
-            Ok(())
-        })?,
+                Ok(())
+            },
+        )?,
     )?;
     draw!(
         "text",
@@ -227,8 +278,17 @@ impl Face {
                 && name.to_lowercase().ends_with(".zip"),
             "Invalid archive name"
         );
-        let mut archive =
-            zip::ZipArchive::new(File::open(std::path::Path::new("clockfaces").join(name))?)?;
+        let file = File::open(std::path::Path::new("clockfaces").join(name))?;
+        Self::open_archive(name, output, instance, file)
+    }
+
+    pub fn open_archive(
+        name: &str,
+        output: (u32, u32),
+        instance: Option<&str>,
+        file: File,
+    ) -> Result<Self> {
+        let mut archive = zip::ZipArchive::new(file)?;
         let mut source = String::new();
         archive
             .by_name("clockface.lua")?
@@ -244,20 +304,7 @@ impl Face {
                 images.borrow_mut().insert(path, decode(&data)?);
             }
         }
-        let lua = Lua::new();
-        lua.set_memory_limit(32 << 20)?;
-        let deadline = Rc::new(Cell::new(Instant::now()));
-        let timer = deadline.clone();
-        lua.set_hook(
-            mlua::HookTriggers::new().every_nth_instruction(10000),
-            move |_, _| {
-                if timer.get().elapsed() > Duration::from_secs(1) {
-                    Err(mlua::Error::runtime("Clockface execution timed out"))
-                } else {
-                    Ok(mlua::VmState::Continue)
-                }
-            },
-        )?;
+        let (lua, deadline) = clockface_lua(source)?;
         let g = lua.globals();
         g.set(
             "reset_timer",
@@ -280,7 +327,6 @@ impl Face {
                 }
             })?,
         )?;
-        g.set("source", source)?;
         let settings = Settings::load(instance, name)?;
         let saved = lua.create_table()?;
         for (k, v) in settings.data.borrow()["store"]

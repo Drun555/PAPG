@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-papg-engine = { path = "../Engine" }
+papg-engine = { path = "vendor/Engine" }
 anyhow = "1"
 tiny_http = "0.12"
 serde = {version="1",features=["derive"]}
